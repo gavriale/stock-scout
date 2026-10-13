@@ -1,0 +1,5 @@
+# Dev/test-only tools. Not needed in the production image.
+-r requirements.txt
+ruff>=0.7,<0.8
+mypy>=1.13,<2
+pytest>=8.3,<9
