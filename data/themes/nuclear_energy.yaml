@@ -1,0 +1,21 @@
+# Theme config: adding a new theme is adding a new file like this one, plus a
+# matching data/universe/<theme>_seed.csv. No code changes required.
+slug: nuclear-energy
+name: Nuclear Energy
+seed_csv: nuclear_energy_seed.csv
+
+# Second tagging signal: if a company's fundamentals description mentions these
+# (case-insensitive substring match), it corroborates the seed-list tag and gets
+# recorded in company_theme_tag.matched_keywords. For Slice 1's curated 8-name
+# universe every company is already seed-tagged, so this mostly shows up as
+# supporting evidence rather than driving tag decisions on its own -- it starts
+# pulling real weight once Slice 2 broadens the universe beyond hand-picked seeds.
+keywords:
+  - nuclear
+  - uranium
+  - reactor
+  - enrichment
+  - small modular reactor
+  - haleu
+  - fuel cycle
+  - nuclear fuel

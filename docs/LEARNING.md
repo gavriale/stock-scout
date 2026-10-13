@@ -64,3 +64,89 @@ concepts it introduces, and where it differs from Java/C#.
 - Logging is `logging.basicConfig` with a plain text format, not
   structured JSON. Revisit once there's a real request flow (Slice 1)
   worth adding correlation ids to.
+
+## Slice 1 — Nuclear Energy: seeded universe, fundamentals, scored screening
+
+### What was added
+
+- 5 ORM models (`app/models/`): `Company`, `Theme`, `CompanyThemeTag`,
+  `FundamentalsSnapshot`, `ScreenResult`, plus migration `0002` —
+  generated with `alembic revision --autogenerate`, the normal path once
+  models exist (`0001` was hand-written because it had no models to diff).
+- `MarketDataProvider` interface (`app/clients/market_data/base.py`) with
+  two implementations: `FixtureMarketDataProvider` (synthetic data, the
+  default) and `AlphaVantageMarketDataProvider` (real, async httpx, needs
+  `ALPHA_VANTAGE_API_KEY`).
+- The scoring model (`app/services/screening_service.py`): five
+  configurable components (`config/scoring.yaml`) combined into a 0-100
+  score plus a human-readable reason per component.
+- Tagging (`app/services/tagging_service.py`): seed-list membership
+  (`source="seed_list"`) plus keyword-substring corroboration against the
+  provider's company description.
+- Three endpoints on `/themes` (API-key protected, paginated list):
+  `GET /themes`, `POST /themes/{slug}/screen`,
+  `GET /themes/{slug}/screen/latest`.
+- `app/scripts/seed_universe.py` — idempotent seeding from
+  `data/themes/*.yaml` + `data/universe/*_seed.csv`.
+- Custom exceptions + a global handler (`app/core/exceptions.py`,
+  `error_handlers.py`), API-key auth (`app/core/security.py`), pagination
+  (`app/core/pagination.py`).
+- 16 tests: pure unit tests on the scoring/tagging logic (no DB, no
+  network) and integration tests on the real endpoint against a real
+  Postgres.
+
+### Reading order
+
+1. `data/themes/nuclear_energy.yaml`, `data/universe/nuclear_energy_seed.csv`
+   — the theme's actual content
+2. `app/models/*.py` — the tables, then `alembic/versions/0002_*.py` —
+   what autogenerate produced from them
+3. `app/clients/market_data/base.py` — the provider interface — then
+   `fixture.py` (read fully) and skim `alpha_vantage.py`
+4. `app/services/config_loader.py` + `config_models.py` — how YAML becomes
+   validated config
+5. `app/services/screening_service.py` — start with `score_company` (pure,
+   easy to trace by hand), then `_load_fundamentals`, then `run_screen`
+6. `app/services/tagging_service.py` — small and pure, read in one pass
+7. `app/repositories/*.py` — plain sync functions, no surprises
+8. `app/routers/themes.py` — how it all gets wired to HTTP
+9. `tests/unit/test_screening_service.py` — read alongside `score_company`;
+   each test is a specific scoring scenario
+10. `tests/integration/test_screen_endpoint.py` — the same flow, end to end
+
+### Concepts introduced
+
+- **ABCs as interfaces** (`MarketDataProvider`): `@abstractmethod` is
+  Python's version of a Java/C# `interface` method — a subclass that
+  doesn't implement it fails at instantiation, not silently at the call
+  site. `FixtureMarketDataProvider` and `AlphaVantageMarketDataProvider`
+  are interchangeable because routers/services only ever type-hint the
+  interface.
+- **Bridging sync DB code from an async route** (`screening_service.py`):
+  `Depends()`-injected sync dependencies get threadpooled automatically by
+  FastAPI, but a plain function call to sync code from inside an `async
+  def` does not — you wrap it yourself with
+  `starlette.concurrency.run_in_threadpool`. We learned this the hard way:
+  an earlier version called `asyncio.gather` around DB writes directly and
+  hit `"Session is already flushing"`, because one `Session` was being
+  touched from multiple worker threads at once. The fix scopes
+  `asyncio.gather` tightly around the pure-network provider calls only
+  (`_load_fundamentals`), keeping every DB read/write a plain sequential
+  loop.
+- **SQLAlchemy 2.0's `Mapped`/`mapped_column`**: the column's Python type
+  and DB type are declared together in one annotation, which is also what
+  mypy reads — compare to 1.x's untyped `Column(String)`.
+- **`functools.lru_cache` as a config-loading pattern**
+  (`config_loader.py`): YAML is parsed once per process, not once per
+  request — the same tradeoff as config read once at Spring Boot startup.
+- **Repositories don't commit** (`app/repositories/*.py`): every repo
+  function `flush()`es (so the row gets an id within the transaction) and
+  leaves `commit()`/rollback to the caller — the same reasoning as not
+  calling `SaveChanges()` inside an EF Core repository method.
+
+### A deliberate design choice worth re-reading
+
+Every missing fundamentals field scores **0** for its component, including
+debt-to-equity (where "unknown" isn't obviously as bad as "high debt").
+That's simple and transparent, but arguably too harsh for that one
+component — see `docs/YOUR_TURN.md` for an exercise that revisits it.

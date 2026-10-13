@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+import app.models  # noqa: F401  -- registers every model onto Base.metadata
 from app.config import settings
 from app.db.base import Base
 
@@ -16,9 +17,8 @@ if config.config_file_name is not None:
 # alembic.ini. Keeps .env as the single source of truth.
 config.set_main_option("sqlalchemy.url", settings.database_url)
 
-# Base.metadata is currently empty (no ORM models until Slice 1). Wiring it
-# up now means `alembic revision --autogenerate` works as soon as models
-# exist, with no further env.py changes.
+# `import app.models` above registers every model class's table onto this;
+# `alembic revision --autogenerate` diffs it against the live DB schema.
 target_metadata = Base.metadata
 
 

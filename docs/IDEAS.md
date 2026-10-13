@@ -10,3 +10,7 @@ Things worth considering later, out of scope for the current slice plan in
   way.
 - Revisit Postgres+pgvector vs. a dedicated vector DB if embedding volume
   or query patterns ever outgrow it.
+- Confirm with a real personal Alpha Vantage API key whether
+  BALANCE_SHEET/CASH_FLOW are genuinely free-tier or premium-only — the
+  shared MCP connector's key returned an ambiguous "premium endpoint"
+  message on one call during Slice 1 that wasn't fully conclusive.

@@ -12,8 +12,9 @@ Energy, Silicon Photonics, Robotics, Space), deep-dives survivors via their
 Built as a teaching project, in vertical slices — see `kickoff_prompt.md`
 for the full brief and `docs/LEARNING.md` for a per-slice reading guide.
 
-**Status: Slice 0** — skeleton, Docker Compose, a DB-backed health
-endpoint, the first Alembic migration, CI.
+**Status: Slice 1** — Nuclear Energy theme: a curated 8-company seed
+universe, a configurable scoring model (fundamentals -> 0-100 score +
+human-readable reasons), and a screening endpoint.
 
 ## Quickstart
 
@@ -21,7 +22,12 @@ endpoint, the first Alembic migration, CI.
 cp .env.example .env
 docker compose up --build
 docker compose exec api alembic upgrade head
+docker compose exec api python -m app.scripts.seed_universe
+
 curl http://localhost:8000/health
+
+curl -X POST -H "X-API-Key: dev-local-key" \
+  http://localhost:8000/themes/nuclear-energy/screen
 ```
 
 ## Running outside Docker
@@ -57,15 +63,32 @@ pytest
   revenue growth, and cash burn. Fetching that live for the full ~2,000
   name Russell 2000 universe isn't viable on a free tier. Slice 1 scopes
   the *live-fetched* universe down to the Nuclear Energy theme's seed list
-  (a couple dozen names) with cached fundamentals snapshots; the full
-  universe stays as seeded/static data until a paid tier or a batch
-  refresh job is added.
+  (8 names, `data/universe/nuclear_energy_seed.csv`) with cached
+  fundamentals snapshots; the full universe stays as seeded/static data
+  until a paid tier or a batch refresh job is added. This isn't
+  theoretical: building this slice, the shared Alpha Vantage connector hit
+  its free-tier rate limit on the first batch of calls.
 - **Postgres + pgvector, not a separate vector DB.** One database for both
   relational data and embeddings keeps ops simple (one connection pool, one
   backup story, one migration tool) at the cost of some vector-search
   features a dedicated vector DB would have. Revisit if/when embedding
   volume or query patterns outgrow pgvector — not expected at this
   project's scale.
+- **Keyword-tagging signal uses the market data provider's company
+  description, not the 10-K Business section.** The brief's Stage 1 (seed
+  list + keyword scoring) runs before Stage 2 (10-K ingestion, Slice 3), so
+  the 10-K text doesn't exist yet when tagging happens. Alpha Vantage's
+  `OVERVIEW` endpoint (and the fixture provider, for local dev) already
+  returns a company description, which is enough to demonstrate the
+  two-signal design now; nothing about the approach changes once Slice 3
+  adds real filing text as an additional/better source.
+- **`FixtureMarketDataProvider` is synthetic test data, not a real-data
+  cache.** The brief calls it a "fake/fixture provider," and that's what it
+  is — illustrative numbers (profitable vs. not, fast vs. slow growth),
+  not real reported financials frozen in time. The *actual* caching layer
+  for real data is `fundamentals_snapshot` + `Settings.fundamentals_
+  cache_ttl_hours`, which only matters once `MARKET_DATA_PROVIDER=
+  alpha_vantage` is live.
 
 ## Tech stack
 

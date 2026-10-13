@@ -33,6 +33,8 @@ first if you haven't.
 - `docker compose up --build` — run the full stack
 - `docker compose exec api alembic upgrade head` — run migrations (inside
   the compose network)
+- `docker compose exec api python -m app.scripts.seed_universe` — seed
+  themes + companies from `data/themes/` and `data/universe/` (idempotent)
 - `ruff check .` / `mypy app` / `pytest`
 - Running `pytest`/`alembic` from the host instead of in Docker? Override
   `DATABASE_URL` to use `localhost` instead of `db` (see README).

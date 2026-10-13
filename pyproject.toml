@@ -8,6 +8,8 @@ requires-python = ">=3.12"
 target-version = "py312"
 line-length = 100
 src = ["app", "tests"]
+# Alembic autogenerates these; don't fight its formatting style.
+extend-exclude = ["alembic/versions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "N"]
