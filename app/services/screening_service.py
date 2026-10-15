@@ -152,15 +152,18 @@ async def _load_fundamentals(
     safe for concurrent use from multiple tasks/threads at once (an
     earlier version of this function learned that the hard way: gathering
     _get_fundamentals_cached() directly, DB writes and all, intermittently
-    raised "Session is already flushing"). Cache reads and snapshot writes
-    below are a plain sequential loop for exactly that reason.
+    raised "Session is already flushing"). The cache read below is one
+    batched query for every company (not a per-company loop -- that was
+    an N+1 an earlier version had); snapshot writes for cache misses are
+    still a sequential loop, for the same shared-Session reason.
     """
     not_before = datetime.now(UTC) - timedelta(hours=settings.fundamentals_cache_ttl_hours)
 
-    cached_rows = [
-        await run_in_threadpool(fundamentals_repo.get_fresh_snapshot, db, c.id, not_before)
-        for c in companies
-    ]
+    company_ids = [c.id for c in companies]
+    fresh_by_company_id = await run_in_threadpool(
+        fundamentals_repo.get_fresh_snapshots, db, company_ids, not_before
+    )
+    cached_rows = [fresh_by_company_id.get(c.id) for c in companies]
 
     misses = [
         (i, company)

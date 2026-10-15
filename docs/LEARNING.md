@@ -144,6 +144,20 @@ concepts it introduces, and where it differs from Java/C#.
   leaves `commit()`/rollback to the caller — the same reasoning as not
   calling `SaveChanges()` inside an EF Core repository method.
 
+### A second bug worth knowing about: N+1 queries
+
+`_load_fundamentals`'s original cache-read step looked up one company's
+fresh snapshot at a time, inside a `for c in companies` loop — one query
+to list the theme's companies, then one more query *per company* to check
+the cache. Classic N+1, the same shape as lazy-loading a collection inside
+a `foreach` over its parent list in Hibernate/EF Core. Harmless at 8 seeded
+companies, but it's the code path Slice 2 runs for every theme's universe,
+so it was batched into one query instead:
+`fundamentals_repo.get_fresh_snapshots(db, company_ids, not_before)` --
+same "latest row per group" shape (`GROUP BY` + join back) already used in
+`screen_repo.get_latest_results`, just filtered to `company_id IN (...)`
+across every company in the theme at once.
+
 ### A deliberate design choice worth re-reading
 
 Every missing fundamentals field scores **0** for its component, including

@@ -1,31 +1,53 @@
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.clients.market_data.base import CompanyFundamentals
 from app.models.fundamentals import FundamentalsSnapshot
 
 
-def get_fresh_snapshot(
-    db: Session, company_id: int, not_before: datetime
-) -> FundamentalsSnapshot | None:
-    """Most recent snapshot for this company, if it's newer than `not_before`.
+def get_fresh_snapshots(
+    db: Session, company_ids: list[int], not_before: datetime
+) -> dict[int, FundamentalsSnapshot]:
+    """Most recent *fresh* (fetched_at >= not_before) snapshot per company,
+    for every id in `company_ids`, in one query.
 
     This is the whole caching layer: the screening service only calls the
-    real provider when this returns None, which keeps us well under free-
-    tier rate limits (see Settings.fundamentals_cache_ttl_hours).
+    real provider for a company missing from the returned dict, which
+    keeps us well under free-tier rate limits (see Settings.
+    fundamentals_cache_ttl_hours).
+
+    Batched on purpose: an earlier version of this looked up one company
+    at a time (a classic N+1 -- one query to list the theme's companies,
+    then one more per company here), fine at 8 seeded companies but a real
+    cost once the universe grows. Same "latest row per group" shape as
+    screen_repo.get_latest_results: find each company's max fetched_at
+    among its fresh rows, then join back to pull the full row.
     """
-    stmt = (
-        select(FundamentalsSnapshot)
+    if not company_ids:
+        return {}
+
+    latest_per_company = (
+        select(
+            FundamentalsSnapshot.company_id,
+            func.max(FundamentalsSnapshot.fetched_at).label("max_fetched_at"),
+        )
         .where(
-            FundamentalsSnapshot.company_id == company_id,
+            FundamentalsSnapshot.company_id.in_(company_ids),
             FundamentalsSnapshot.fetched_at >= not_before,
         )
-        .order_by(FundamentalsSnapshot.fetched_at.desc())
-        .limit(1)
+        .group_by(FundamentalsSnapshot.company_id)
+        .subquery()
     )
-    return db.execute(stmt).scalar_one_or_none()
+
+    stmt = select(FundamentalsSnapshot).join(
+        latest_per_company,
+        (FundamentalsSnapshot.company_id == latest_per_company.c.company_id)
+        & (FundamentalsSnapshot.fetched_at == latest_per_company.c.max_fetched_at),
+    )
+    rows = db.execute(stmt).scalars().all()
+    return {row.company_id: row for row in rows}
 
 
 def create_snapshot(
