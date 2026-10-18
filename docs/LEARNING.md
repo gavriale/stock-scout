@@ -164,3 +164,64 @@ Every missing fundamentals field scores **0** for its component, including
 debt-to-equity (where "unknown" isn't obviously as bad as "high debt").
 That's simple and transparent, but arguably too harsh for that one
 component — see `docs/YOUR_TURN.md` for an exercise that revisits it.
+
+## Slice 2 — all six themes via config
+
+### What was added
+
+- Five new themes — AI, Quantum Computing, Silicon Photonics, Robotics,
+  Space — each just a `data/themes/<theme>.yaml` plus a
+  `data/universe/<theme>_seed.csv`. **No application code changed** to
+  support them: `seed_universe.py` globs every `*.yaml` in the themes dir,
+  and `load_theme_config(slug)` resolves any slug to its file. That's the
+  payoff of Slice 1's "themes are config" rule, and this slice is the
+  proof it held.
+- Synthetic fixture fundamentals for the 29 new tickers
+  (`app/clients/market_data/fixture.py`), so every theme screens
+  meaningfully under the default `fixture` provider. A new theme's tickers
+  need an entry there too — otherwise they screen as all-unknown.
+- `tests/unit/test_theme_configs.py` — validates every theme's YAML and
+  seed CSV (well-formed CIKs, no duplicate tickers) with no DB needed; and
+  parametrized integration tests that screen all six themes.
+
+### Where the seed data came from
+
+Tickers are my curated picks; every CIK was checked against SEC's own
+`company_tickers.json` (the 8 existing Nuclear CIKs matched it exactly,
+which validates the method). Foreign private issuers (e.g. ARQQ, LAES,
+POET) were deliberately left out: they file 20-F/40-F rather than 10-K, and
+Slice 3's 10-K ingestion couldn't use them. Review these lists — they are a
+judgement call, and `data/universe/README.md` says how to extend them.
+
+### Reading order
+
+1. `data/themes/ai.yaml` + `data/universe/ai_seed.csv` — compare with
+   `nuclear_energy.yaml`; the shape is identical, only the content differs
+2. `app/scripts/seed_universe.py` — see how one loop seeds all six
+3. `tests/unit/test_theme_configs.py` — config validation as plain tests
+4. `tests/integration/test_screen_endpoint.py` — the parametrized
+   all-themes test
+
+### Concepts introduced
+
+- **`@pytest.mark.parametrize`**: runs one test body once per input row,
+  reported separately — JUnit 5's `@ParameterizedTest` / xUnit's
+  `[Theory]`. Used here so six themes cost one test function, not six.
+- **Data-driven extensibility**: adding a theme is a data change, as the
+  brief required. Notice what is *not* here: no `if theme == "space"`
+  anywhere, no registry class, no enum of themes.
+- **Testing config as code**: a bad CIK or a typo'd column in a CSV would
+  otherwise only surface at seed time. Validating the files in a unit test
+  moves that failure to CI.
+
+### Free-tier limit worth knowing about
+
+Alpha Vantage's free tier is 25 requests/day, and `get_fundamentals` costs
+3 requests per company (overview, balance sheet, cash flow). With the
+`alpha_vantage` provider that means roughly **8 companies per day** — one
+theme of 6-8 names can be screened fresh per day, not all six (≈ 35
+companies ≈ 105 requests). The 24h fundamentals cache means repeat screens
+of the same theme are free, but a first pass across all themes would take
+several days. The default `fixture` provider has no such limit. Also,
+`_load_fundamentals` fires a theme's cache misses concurrently, which can
+exceed the ~1 request/second pace; throttling is not implemented yet.

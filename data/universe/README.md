@@ -6,7 +6,8 @@ digits, matching SEC's own file-naming convention), used by Slice 3's 10-K inges
 
 **Source:** hand-curated, cross-checked against SEC EDGAR's company search
 (`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=<ticker>&type=10-K&output=atom`)
-on 2026-10-13 to confirm each ticker resolves to the CIK listed.
+on 2026-10-13 (nuclear) and 2026-10-18 (other themes, against SEC's
+`company_tickers.json`) to confirm each ticker resolves to the CIK listed.
 
 **Why a curated seed instead of the full Russell 2000 (IWM) holdings file:**
 free-tier fundamentals providers rate-limit hard (and some fundamentals endpoints

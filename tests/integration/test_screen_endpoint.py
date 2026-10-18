@@ -33,6 +33,31 @@ def test_screen_theme_returns_scored_results_for_every_seeded_company() -> None:
         assert len(result["reasons"]) == 5
 
 
+@pytest.mark.parametrize(
+    ("slug", "theme_name", "expected_count"),
+    [
+        ("ai", "AI", 6),
+        ("quantum-computing", "Quantum Computing", 5),
+        ("nuclear-energy", "Nuclear Energy", 8),
+        ("silicon-photonics", "Silicon Photonics", 6),
+        ("robotics", "Robotics", 6),
+        ("space", "Space", 6),
+    ],
+)
+def test_every_configured_theme_can_be_screened(
+    slug: str, theme_name: str, expected_count: int
+) -> None:
+    response = client.post(f"/themes/{slug}/screen", headers=AUTH_HEADERS)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["theme"] == theme_name
+    assert len(body["results"]) == expected_count
+    for result in body["results"]:
+        assert result["status"] in ("active", "rejected")
+        assert len(result["reasons"]) == 5
+
+
 def test_screen_theme_requires_api_key() -> None:
     response = client.post("/themes/nuclear-energy/screen")
 
@@ -64,4 +89,4 @@ def test_list_themes_is_paginated() -> None:
     body = response.json()
     assert body["limit"] == 1
     assert len(body["items"]) == 1
-    assert body["total"] >= 1
+    assert body["total"] >= 6

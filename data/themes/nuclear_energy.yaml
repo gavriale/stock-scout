@@ -9,7 +9,7 @@ seed_csv: nuclear_energy_seed.csv
 # recorded in company_theme_tag.matched_keywords. For Slice 1's curated 8-name
 # universe every company is already seed-tagged, so this mostly shows up as
 # supporting evidence rather than driving tag decisions on its own -- it starts
-# pulling real weight once Slice 2 broadens the universe beyond hand-picked seeds.
+# pulling real weight once the universe broadens beyond hand-picked seeds.
 keywords:
   - nuclear
   - uranium

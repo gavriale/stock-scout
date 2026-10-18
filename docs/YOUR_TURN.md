@@ -71,3 +71,31 @@ verify it worked.
    - Files: a new `docs/agent_eval_set.md` or `data/eval/nuclear_energy.yaml`
      — just capture the Q/A pairs for now.
    - Verify: nothing to run yet; this becomes Slice 6's test fixture.
+
+## Slice 2
+
+1. **Add a seventh theme.** Pick one (e.g. Cybersecurity, Biotech
+   tools, Drones). Create `data/themes/<theme>.yaml` and
+   `data/universe/<theme>_seed.csv`, with CIKs verified against SEC EDGAR
+   and only 10-K filers. Add fixture entries for its tickers.
+   - Files: the two new data files, `app/clients/market_data/fixture.py`,
+     and the `THEME_SLUGS` list in `tests/unit/test_theme_configs.py`.
+   - Verify: `pytest tests/unit/test_theme_configs.py`, then re-run the
+     seed script and `POST /themes/<slug>/screen`.
+
+2. **Throttle the Alpha Vantage calls.** `_load_fundamentals` fires every
+   cache miss at once, which breaks the free tier's ~1 request/second pace.
+   Add an `asyncio.Semaphore` (or a small delay) inside
+   `AlphaVantageMarketDataProvider` so requests are spaced out.
+   - Files: `app/clients/market_data/alpha_vantage.py`; the limit value
+     belongs in `app/config.py` / `.env.example`, not hardcoded.
+   - Verify: a unit test with a mocked `httpx` transport that records
+     request timestamps and asserts the spacing.
+
+3. **A cross-theme view.** Add `GET /screen/latest` returning the latest
+   result for every theme, paginated with the existing dependency. Decide
+   what to do about a company tagged to more than one theme.
+   - Files: `app/routers/themes.py` (or a new router),
+     `app/repositories/screen_repo.py`.
+   - Verify: an integration test asserting results from at least two
+     themes appear.

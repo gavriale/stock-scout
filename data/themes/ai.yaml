@@ -1,0 +1,13 @@
+# Theme config: see nuclear_energy.yaml for the field-by-field explanation.
+slug: ai
+name: AI
+seed_csv: ai_seed.csv
+keywords:
+  - artificial intelligence
+  - machine learning
+  - generative ai
+  - large language model
+  - computer vision
+  - ai infrastructure
+  - ai data center
+  - conversational ai

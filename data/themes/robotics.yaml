@@ -1,0 +1,12 @@
+# Theme config: see nuclear_energy.yaml for the field-by-field explanation.
+slug: robotics
+name: Robotics
+seed_csv: robotics_seed.csv
+keywords:
+  - robot
+  - robotics
+  - autonomous
+  - automation
+  - machine vision
+  - lidar
+  - humanoid
