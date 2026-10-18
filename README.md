@@ -12,9 +12,12 @@ Energy, Silicon Photonics, Robotics, Space), deep-dives survivors via their
 Built as a teaching project, in vertical slices — see `kickoff_prompt.md`
 for the full brief and `docs/LEARNING.md` for a per-slice reading guide.
 
-**Status: Slice 1** — Nuclear Energy theme: a curated 8-company seed
-universe, a configurable scoring model (fundamentals -> 0-100 score +
-human-readable reasons), and a screening endpoint.
+**Status: Slice 3** — six themes (AI, Quantum Computing, Nuclear Energy,
+Silicon Photonics, Robotics, Space), each a YAML config plus a curated seed
+list, a configurable scoring model with a screening endpoint per theme, and
+10-K ingestion: an `active` company's latest 10-K is fetched from SEC EDGAR,
+split into sections, embedded locally and stored in pgvector, with a
+semantic search endpoint over it. (Generating briefs from it is Slice 4.)
 
 ## Quickstart
 
@@ -70,8 +73,11 @@ pytest
   its free-tier rate limit on the first batch of calls.
 - **Postgres + pgvector, not a separate vector DB.** One database for both
   relational data and embeddings keeps ops simple (one connection pool, one
-  backup story, one migration tool) at the cost of some vector-search
-  features a dedicated vector DB would have. Revisit if/when embedding
+  backup story, one migration tool, and a chunk joins to its filing and
+  company in plain SQL) at the cost of some vector-search features a
+  dedicated vector DB would have (e.g. built-in hybrid search, managed
+  scaling). Chunks are indexed with HNSW (cosine), so search stays fast as
+  the table grows. Revisit if/when embedding
   volume or query patterns outgrow pgvector — not expected at this
   project's scale.
 - **Keyword-tagging signal uses the market data provider's company
@@ -89,6 +95,42 @@ pytest
   for real data is `fundamentals_snapshot` + `Settings.fundamentals_
   cache_ttl_hours`, which only matters once `MARKET_DATA_PROVIDER=
   alpha_vantage` is live.
+
+- **Local embeddings, behind an interface.** `bge-small-en-v1.5` via
+  sentence-transformers runs in-process: no API key, no per-call cost. The
+  trade-offs: PyTorch makes the image and install large (the CPU-only build
+  is used on Linux), the first use downloads ~130MB, and the vector size
+  (384) is baked into the table, so a different-sized model needs a
+  migration. Each filing records which model embedded it, and search
+  refuses to compare vectors from different models. The default
+  `EMBEDDING_PROVIDER=fake` is a deterministic word-hash stand-in for tests
+  and quick local runs; set `local` for real semantic search.
+- **SEC access follows EDGAR's fair-access policy.** A descriptive
+  User-Agent with a contact address (`SEC_CONTACT_EMAIL`), at most 5
+  requests/second (SEC's ceiling is 10), and every ingested filing cached by
+  accession number so it is never downloaded twice. The real client is only
+  used with `SEC_PROVIDER=edgar`; the default is an offline synthetic 10-K.
+- **Section parsing is heuristic and reports what it can't find.** The
+  parser keeps Items 1, 1A, 3, 7 and 7A (not the financial statements,
+  which fundamentals already cover). Sections it can't find real content for
+  are listed in the response as missing, never invented.
+
+## Ingesting a 10-K
+
+```bash
+# 1. screen a theme first -- only companies that came out "active" can be ingested
+curl -X POST -H "X-API-Key: dev-local-key" localhost:8000/themes/nuclear-energy/screen
+# 2. ingest an active company's latest 10-K
+curl -X POST -H "X-API-Key: dev-local-key" localhost:8000/companies/LEU/filings/ingest
+# 3. search it
+curl -H "X-API-Key: dev-local-key" \
+  "localhost:8000/companies/LEU/filings/search?q=customer+concentration&limit=3"
+```
+
+With the default fixture settings this runs offline against a synthetic
+filing. For real filings set `SEC_PROVIDER=edgar` and `SEC_CONTACT_EMAIL`
+to an address you control; for real semantic search set
+`EMBEDDING_PROVIDER=local`.
 
 ## Tech stack
 

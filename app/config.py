@@ -30,6 +30,25 @@ class Settings(BaseSettings):
     # under free-tier rate limits.
     fundamentals_cache_ttl_hours: int = 24
 
+    # "fixture" (default) serves a synthetic 10-K, no network. "edgar" calls
+    # SEC EDGAR for real and REQUIRES sec_contact_email: SEC's fair-access
+    # policy asks every client to identify itself with a contact address.
+    sec_provider: str = "fixture"
+    sec_contact_email: str | None = None
+    # SEC's published ceiling is 10 requests/second; stay well under it.
+    sec_max_requests_per_second: float = 5.0
+
+    # "fake" (default) = deterministic hash-based vectors, no model download.
+    # "local" = the real sentence-transformers model below, run in-process.
+    # Its output size must match EMBEDDING_DIMENSIONS in app/models/filing.py
+    # (changing models to a different size means a new migration).
+    embedding_provider: str = "fake"
+    embedding_model_name: str = "BAAI/bge-small-en-v1.5"
+
+    # Chunking: target maximum characters per stored chunk (~1500 chars is
+    # roughly 300-400 tokens, comfortably inside bge-small's 512-token window).
+    chunk_max_chars: int = 1500
+
     scoring_config_path: str = "config/scoring.yaml"
     themes_config_dir: str = "data/themes"
     universe_data_dir: str = "data/universe"

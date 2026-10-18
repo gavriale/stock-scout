@@ -225,3 +225,89 @@ of the same theme are free, but a first pass across all themes would take
 several days. The default `fixture` provider has no such limit. Also,
 `_load_fundamentals` fires a theme's cache misses concurrently, which can
 exceed the ~1 request/second pace; throttling is not implemented yet.
+
+## Slice 3 — 10-K ingestion into pgvector + retrieval
+
+### What was added
+
+- An **SEC EDGAR client** (`app/clients/sec/`) behind a `SecFilingClient`
+  interface, with an offline fixture. It finds a company's latest 10-K,
+  downloads it, and follows SEC's fair-access rules (contact User-Agent from
+  env, request throttling).
+- A **parsing pipeline**: `html_to_text` -> `split_sections` (Items 1, 1A, 3,
+  7, 7A) -> `chunk_text`. All pure functions, no DB or network.
+- An **embedding interface** (`app/clients/embeddings/`) with a real local
+  model (`bge-small`) and a deterministic fake for tests.
+- Two tables, `filing` and `filing_chunk` (migration `0003`), with a
+  `vector(384)` column and an HNSW index.
+- Two endpoints: `POST /companies/{ticker}/filings/ingest` and
+  `GET /companies/{ticker}/filings/search`. This is the retrieval half of
+  RAG; Slice 4 adds the generation half.
+
+### Reading order
+
+1. `app/clients/sec/base.py` then `fixture.py` — the interface, and a
+   synthetic 10-K whose structure (table of contents, hidden XBRL block)
+   explains why parsing is non-trivial. Skim `edgar.py` after.
+2. `app/services/filing_parser.py` — the interesting file. Read
+   `split_sections`'s docstring first (the table-of-contents trick).
+3. `app/services/chunker.py` — small and pure.
+4. `app/clients/embeddings/base.py`, `fake.py`, then `sentence_transformer.py`.
+5. `app/models/filing.py` and `alembic/versions/0003_*.py` — note the
+   `Vector(384)` column and the HNSW index.
+6. `app/repositories/filing_repo.py` — `search_chunks` is the pgvector query.
+7. `app/services/filing_service.py` — `ingest_latest_10k` ties it together.
+8. `app/routers/companies.py` — note one route is `async def`, one is `def`.
+9. Tests: `test_filing_parser.py`, `test_chunker.py`, `test_edgar_client.py`
+   (mocked HTTP), then `tests/integration/test_filings_endpoint.py`.
+
+### Concepts introduced
+
+- **`async def` vs `def` routes** (`routers/companies.py`): ingest awaits
+  SEC over the network, so it is `async`. Search only does a DB query and
+  CPU-bound embedding, so it is a plain `def`, which FastAPI runs in a
+  threadpool for you. Compare a blocking vs reactive controller in Spring.
+- **Mocking HTTP with `httpx.MockTransport`** (`test_edgar_client.py`): the
+  client accepts a `transport` argument, so a test substitutes a function
+  for the network. Same idea as a fake `HttpMessageHandler` in .NET.
+- **`app.dependency_overrides`** (`test_filings_endpoint.py`): swap any
+  `Depends(...)` target in a test — here the SEC client and the embedder —
+  like replacing a bean in a Spring test context.
+- **Vectors in SQL** (`filing_repo.search_chunks`): `cosine_distance`
+  compiles to pgvector's `<=>`; `ORDER BY distance LIMIT n` is nearest-
+  neighbour search, served by the HNSW index.
+- **Lazy imports** (`sentence_transformer.py`): the heavy
+  `sentence_transformers` import happens inside `embed()`, so merely
+  importing the app stays fast. Python imports run module code (PyTorch
+  takes seconds to import); Java/C# class loading is cheap and lazy by
+  default, so there is no direct equivalent worry.
+- **Event-driven HTML parsing** (`_TextExtractor`): stdlib `HTMLParser`
+  calls your `handle_starttag` / `handle_data` as it walks the document, like
+  a SAX parser.
+
+### Things worth knowing
+
+- **Real 10-Ks are messy.** Every Item heading appears twice (table of
+  contents, then the real section). The parser finds all headings and keeps,
+  per Item, the span with the most text. Inline-XBRL filings also carry a
+  hidden `ix:header` block that must be stripped or it pollutes the text.
+  The parser is tested on synthetic filings; see the next point.
+- **The real EDGAR client has only been exercised against mocked HTTP, not
+  against live SEC**, because that needs a contact email for the User-Agent.
+  Run one real ingestion (`SEC_PROVIDER=edgar`) and look at the
+  `sections_found` / `sections_missing` it reports before trusting the
+  parser on real filings. Small companies that write "not required for
+  smaller reporting companies" under Item 1A will correctly show it missing.
+- **Chunk size is a real trade-off.** In a check with the real `bge-small`
+  model, the query "what could go wrong if our biggest buyers walk away"
+  ranked the Market Risk chunk (0.625) just above the Risk Factors chunk
+  about customer concentration (0.610). The Risk Factors chunk mixed
+  customer concentration with regulation and net losses, which diluted its
+  match. Smaller chunks would sharpen it; larger ones carry more context.
+  `chunk_max_chars` in config controls it (see `docs/YOUR_TURN.md`).
+- **"Active" is derived, not stored.** `Company.is_active` exists in the
+  schema but nothing sets it; ingestion decides activeness from the latest
+  `screen_result` per theme (`screen_repo.is_company_active`), so there is no
+  second flag to drift out of sync.
+- **No overlap between chunks.** Deliberate simplicity; adding it is an
+  exercise.

@@ -2,6 +2,7 @@
 # autogenerate) knows about all of them, just by importing this package --
 # same reason a Hibernate/EF Core entity-scan needs to see every entity class.
 from app.models.company import Company
+from app.models.filing import Filing, FilingChunk
 from app.models.fundamentals import FundamentalsSnapshot
 from app.models.screen import ScreenResult
 from app.models.tag import CompanyThemeTag
@@ -10,6 +11,8 @@ from app.models.theme import Theme
 __all__ = [
     "Company",
     "CompanyThemeTag",
+    "Filing",
+    "FilingChunk",
     "FundamentalsSnapshot",
     "ScreenResult",
     "Theme",

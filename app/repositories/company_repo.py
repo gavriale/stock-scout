@@ -5,6 +5,10 @@ from app.models.company import Company
 from app.models.tag import CompanyThemeTag
 
 
+def get_by_ticker(db: Session, ticker: str) -> Company | None:
+    return db.execute(select(Company).where(Company.ticker == ticker.upper())).scalar_one_or_none()
+
+
 def get_companies_by_theme(db: Session, theme_id: int) -> list[Company]:
     stmt = (
         select(Company)

@@ -99,3 +99,41 @@ verify it worked.
      `app/repositories/screen_repo.py`.
    - Verify: an integration test asserting results from at least two
      themes appear.
+
+## Slice 3
+
+1. **Experiment with chunk size.** Change `CHUNK_MAX_CHARS` (try 400, then
+   3000), delete the stored filing, re-ingest with `EMBEDDING_PROVIDER=local`,
+   and run the same searches. Write down which queries improved and which got
+   worse. This is the most useful RAG-tuning intuition to build.
+   - Files: `.env` only (the setting is `chunk_max_chars` in `app/config.py`).
+   - Verify: `DELETE FROM filing;` in psql (chunks cascade), re-run
+     `POST .../ingest`, compare `GET .../search` results.
+
+2. **Add overlap between chunks.** Right now a sentence at a chunk boundary
+   is cut off from its context. Make `chunk_text` repeat the last N
+   characters (or the last paragraph) of each chunk at the start of the next,
+   with N from config.
+   - Files: `app/services/chunker.py`, `app/config.py`.
+   - Verify: new unit tests in `tests/unit/test_chunker.py` asserting the
+     overlap, and that no chunk exceeds the limit.
+
+3. **Add Item 2 (Properties) and Item 9A (Controls) to the parsed
+   sections.** One entry each in `KEPT_SECTIONS`.
+   - Files: `app/services/filing_parser.py`, plus the expected lists in
+     `tests/integration/test_filings_endpoint.py` and the fixture 10-K in
+     `app/clients/sec/fixture.py`.
+   - Verify: the parser tests and the ingest integration test.
+
+4. **Add `GET /companies/{ticker}/filings`**, listing the ingested filings
+   (accession number, date, chunk count, embedding model), paginated with the
+   existing dependency.
+   - Files: `app/routers/companies.py`, `app/repositories/filing_repo.py`,
+     `app/schemas/filing.py`.
+   - Verify: an integration test after an ingest.
+
+5. **Run one real ingestion** (needs a contact email you control): set
+   `SEC_PROVIDER=edgar`, `SEC_CONTACT_EMAIL=...`, ingest one `active` small
+   cap, and check `sections_found` / `sections_missing`. If a real filing
+   exposes a parsing gap, add the failing text as a case in
+   `tests/unit/test_filing_parser.py` first, then fix the parser.

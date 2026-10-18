@@ -1,0 +1,38 @@
+from abc import ABC, abstractmethod
+from datetime import date
+
+from pydantic import BaseModel
+
+
+class FilingRef(BaseModel):
+    """Pointer to one filing: enough to identify it and to download it, but
+    not the document itself. Splitting "find the latest 10-K" from "download
+    it" lets the caller check its own cache (is this accession number
+    already ingested?) before paying for a multi-megabyte download.
+    """
+
+    cik: str
+    accession_number: str  # e.g. "0001065059-26-000012" -- SEC's unique filing id
+    form_type: str  # "10-K"
+    filing_date: date
+    primary_document: str  # file name of the main document inside the filing
+    source_url: str
+
+
+class SecFilingClient(ABC):
+    """Every source of SEC filings implements this -- the real EDGAR client
+    or the offline fixture. Services depend on this interface only, so tests
+    never touch the network (same idea as MarketDataProvider).
+    """
+
+    name: str
+
+    @abstractmethod
+    async def get_latest_10k_ref(self, cik: str) -> FilingRef:
+        """Raises FilingNotFoundError if the company has no 10-K on file,
+        UpstreamProviderError if SEC can't be reached or answers badly.
+        """
+
+    @abstractmethod
+    async def download_document(self, ref: FilingRef) -> str:
+        """The filing's main document as raw HTML."""

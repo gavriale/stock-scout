@@ -57,3 +57,31 @@ def get_latest_results(db: Session, theme_id: int) -> list[tuple[ScreenResult, C
         .order_by(Company.ticker)
     )
     return [(row.ScreenResult, row.Company) for row in db.execute(stmt)]
+
+
+def is_company_active(db: Session, company_id: int) -> bool:
+    """True if the company's most recent screen result in ANY theme is
+    "active". `Company.is_active` is not used for this: screening records
+    results per theme, so "active" is derived from them rather than kept as
+    a second flag that could drift out of sync.
+    """
+    latest_per_theme = (
+        select(
+            ScreenResult.theme_id,
+            func.max(ScreenResult.computed_at).label("max_computed_at"),
+        )
+        .where(ScreenResult.company_id == company_id)
+        .group_by(ScreenResult.theme_id)
+        .subquery()
+    )
+    stmt = (
+        select(func.count())
+        .select_from(ScreenResult)
+        .join(
+            latest_per_theme,
+            (ScreenResult.theme_id == latest_per_theme.c.theme_id)
+            & (ScreenResult.computed_at == latest_per_theme.c.max_computed_at),
+        )
+        .where(ScreenResult.company_id == company_id, ScreenResult.status == "active")
+    )
+    return db.execute(stmt).scalar_one() > 0

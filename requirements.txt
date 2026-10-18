@@ -9,3 +9,8 @@ psycopg[binary]>=3.2,<4
 pgvector>=0.3.6,<0.4
 httpx>=0.27,<0.28
 pyyaml>=6.0,<7
+# Local embedding model runtime (brief: no extra API key). Pulls in PyTorch,
+# which is large; the extra index below makes Linux (Docker/CI) installs
+# fetch the CPU-only build instead of the multi-GB CUDA one.
+--extra-index-url https://download.pytorch.org/whl/cpu
+sentence-transformers>=3.3,<6

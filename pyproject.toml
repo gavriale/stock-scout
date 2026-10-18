@@ -11,6 +11,12 @@ src = ["app", "tests"]
 # Alembic autogenerates these; don't fight its formatting style.
 extend-exclude = ["alembic/versions"]
 
+# These libraries ship no type stubs (sentence-transformers is also imported
+# lazily), so mypy is told to treat them as untyped rather than fail.
+[[tool.mypy.overrides]]
+module = ["sentence_transformers", "sentence_transformers.*", "pgvector", "pgvector.*"]
+ignore_missing_imports = true
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "N"]
 
