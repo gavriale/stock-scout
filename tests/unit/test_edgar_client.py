@@ -122,3 +122,24 @@ def test_requests_are_spaced_by_the_rate_limit() -> None:
 
     # 3 requests -> at least 2 gaps of 0.05s. Generous lower bound avoids flakiness.
     assert time.monotonic() - started >= 0.09
+
+
+def test_company_facts_url_is_zero_padded_and_returns_the_payload() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"facts": {"us-gaap": {}}})
+
+    payload = asyncio.run(make_client(httpx.MockTransport(handler)).get_company_facts("1836833"))
+
+    assert payload == {"facts": {"us-gaap": {}}}
+    assert str(seen[0].url) == "https://data.sec.gov/api/xbrl/companyfacts/CIK0001836833.json"
+    assert "test@example.com" in seen[0].headers["User-Agent"]
+
+
+def test_company_facts_404_becomes_upstream_provider_error() -> None:
+    client = make_client(httpx.MockTransport(lambda r: httpx.Response(404)))
+
+    with pytest.raises(UpstreamProviderError):
+        asyncio.run(client.get_company_facts("1836833"))

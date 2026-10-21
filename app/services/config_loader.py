@@ -5,7 +5,7 @@ import yaml
 
 from app.config import settings
 from app.core.exceptions import ThemeNotFoundError
-from app.services.config_models import ScoringConfig, ThemeConfig
+from app.services.config_models import FinancialMetricsConfig, ScoringConfig, ThemeConfig
 
 
 @lru_cache
@@ -30,3 +30,9 @@ def load_theme_config(slug: str) -> ThemeConfig:
         raise ThemeNotFoundError(f"No theme config file for '{slug}' (looked for {path})")
     data = yaml.safe_load(path.read_text())
     return ThemeConfig.model_validate(data)
+
+
+@lru_cache
+def load_financial_metrics_config() -> FinancialMetricsConfig:
+    path = Path(settings.financial_metrics_config_path)
+    return FinancialMetricsConfig.model_validate(yaml.safe_load(path.read_text()))

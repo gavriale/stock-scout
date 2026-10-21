@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import date
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -36,3 +37,12 @@ class SecFilingClient(ABC):
     @abstractmethod
     async def download_document(self, ref: FilingRef) -> str:
         """The filing's main document as raw HTML."""
+
+    @abstractmethod
+    async def get_company_facts(self, cik: str) -> dict[str, Any]:
+        """SEC's XBRL "company facts" payload for one company: every numeric
+        value it has ever tagged in a filing, each labelled with the
+        accession number of the filing it came from. Returned raw; picking
+        out the metrics we care about is a pure function in
+        app/services/xbrl_facts.py, so it can be tested without a client.
+        """

@@ -5,8 +5,16 @@ from app.clients.embeddings import EmbeddingProvider, get_embedding_provider
 from app.clients.sec import SecFilingClient, get_sec_client
 from app.core.security import require_api_key
 from app.db.session import get_db
-from app.schemas.filing import ChunkOut, IngestResponse, SearchResponse
-from app.services import filing_service
+from app.schemas.filing import (
+    ChunkOut,
+    FinancialFactOut,
+    FinancialsResponse,
+    IngestResponse,
+    SearchResponse,
+)
+from app.services import filing_service, financials_service
+from app.services.config_loader import load_financial_metrics_config
+from app.services.financials_service import FinancialsResult
 
 router = APIRouter(prefix="/companies", tags=["companies"], dependencies=[Depends(require_api_key)])
 
@@ -74,3 +82,48 @@ def search_filing(
             for m in result.matches
         ],
     )
+
+
+def _financials_response(result: FinancialsResult, ingested: bool | None) -> FinancialsResponse:
+    labels = {m.name: m.label for m in load_financial_metrics_config().metrics}
+    return FinancialsResponse(
+        ticker=result.company.ticker,
+        accession_number=result.filing.accession_number,
+        filing_date=result.filing.filing_date,
+        fiscal_year_end=max((f.period_end for f in result.facts), default=None),
+        already_ingested=ingested,
+        facts=[
+            FinancialFactOut(
+                metric=f.metric,
+                label=labels.get(f.metric, f.metric),
+                value=f.value,
+                unit=f.unit,
+                period_start=f.period_start,
+                period_end=f.period_end,
+                xbrl_tag=f.xbrl_tag,
+            )
+            for f in result.facts
+        ],
+        metrics_missing=result.metrics_missing,
+    )
+
+
+@router.post("/{ticker}/financials/ingest")
+async def ingest_financials(
+    ticker: str,
+    db: Session = Depends(get_db),
+    sec_client: SecFilingClient = Depends(get_sec_client),
+) -> FinancialsResponse:
+    """Pull the structured (XBRL) numbers for the company's latest ingested
+    10-K from SEC: cash, debt, equity, revenue, net income, operating cash
+    flow. Run the filing ingest first. Safe to repeat: stored facts are not
+    re-fetched. Metrics SEC has no matching tag for are listed as missing.
+    """
+    result = await financials_service.ingest_financials(db, sec_client, ticker)
+    return _financials_response(result, result.already_ingested)
+
+
+@router.get("/{ticker}/financials")
+def get_financials(ticker: str, db: Session = Depends(get_db)) -> FinancialsResponse:
+    """The stored XBRL numbers for the company's latest ingested 10-K."""
+    return _financials_response(financials_service.get_financials(db, ticker), None)

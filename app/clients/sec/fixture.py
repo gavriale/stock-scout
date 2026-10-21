@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Any
 
 from app.clients.sec.base import FilingRef, SecFilingClient
 
@@ -90,3 +91,96 @@ class FixtureSecClient(SecFilingClient):
 
     async def download_document(self, ref: FilingRef) -> str:
         return _FIXTURE_HTML
+
+    async def get_company_facts(self, cik: str) -> dict[str, Any]:
+        return fixture_company_facts(cik)
+
+
+def _fact(
+    end: str, val: int, accn: str, start: str | None = None, form: str = "10-K"
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {"end": end, "val": val, "accn": accn, "form": form}
+    if start:
+        entry["start"] = start
+    return entry
+
+
+def fixture_company_facts(cik: str) -> dict[str, Any]:
+    """Synthetic XBRL company-facts payload, same shape as SEC's real one
+    (https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json). All
+    numbers are invented. It deliberately includes the awkward cases the
+    extractor must handle: the prior year repeated inside the same 10-K, a
+    quarterly (10-Q) value that must be ignored, a second tag alias, and no
+    debt tag at all (so long_term_debt stays missing).
+    """
+    ours = f"{cik}-26-000001"  # the accession FixtureSecClient reports
+    older = f"{cik}-25-000001"
+    quarter = f"{cik}-26-000007"
+    return {
+        "cik": int(cik),
+        "entityName": "Synthetic Fixture Co",
+        "facts": {
+            "us-gaap": {
+                "CashAndCashEquivalentsAtCarryingValue": {
+                    "units": {
+                        "USD": [
+                            _fact("2024-12-31", 90_000_000, older),
+                            _fact("2025-12-31", 120_000_000, ours),
+                            _fact("2024-12-31", 90_000_000, ours),
+                            _fact("2026-03-31", 80_000_000, quarter, form="10-Q"),
+                        ]
+                    }
+                },
+                "Assets": {
+                    "units": {
+                        "USD": [
+                            _fact("2025-12-31", 500_000_000, ours),
+                            _fact("2024-12-31", 430_000_000, ours),
+                        ]
+                    }
+                },
+                "Liabilities": {
+                    "units": {
+                        "USD": [
+                            _fact("2025-12-31", 200_000_000, ours),
+                            _fact("2024-12-31", 190_000_000, ours),
+                        ]
+                    }
+                },
+                "StockholdersEquity": {
+                    "units": {
+                        "USD": [
+                            _fact("2025-12-31", 300_000_000, ours),
+                            _fact("2024-12-31", 240_000_000, ours),
+                        ]
+                    }
+                },
+                # Revenue is reported under the SECOND alias for this company.
+                "RevenueFromContractWithCustomerExcludingAssessedTax": {
+                    "units": {
+                        "USD": [
+                            _fact("2025-12-31", 150_000_000, ours, start="2025-01-01"),
+                            _fact("2024-12-31", 100_000_000, ours, start="2024-01-01"),
+                            _fact("2025-12-31", 40_000_000, ours, start="2025-10-01"),
+                        ]
+                    }
+                },
+                "NetIncomeLoss": {
+                    "units": {
+                        "USD": [
+                            _fact("2025-12-31", -25_000_000, ours, start="2025-01-01"),
+                            _fact("2024-12-31", -30_000_000, ours, start="2024-01-01"),
+                        ]
+                    }
+                },
+                "NetCashProvidedByUsedInOperatingActivities": {
+                    "units": {
+                        "USD": [
+                            _fact("2025-12-31", -18_000_000, ours, start="2025-01-01"),
+                            _fact("2024-12-31", -22_000_000, ours, start="2024-01-01"),
+                        ]
+                    }
+                },
+            }
+        },
+    }

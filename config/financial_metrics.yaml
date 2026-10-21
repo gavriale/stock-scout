@@ -1,0 +1,76 @@
+# Which numbers we take from SEC's XBRL "company facts" API, and which XBRL
+# tags may carry each one. Edit this file to add a metric or a tag alias --
+# no code change needed.
+#
+# Companies disagree on tag names (cash is reported under several us-gaap
+# tags, and small caps sometimes invent their own). `tags` is tried in
+# order and the first one that has a value for the filing's fiscal year
+# wins. A metric with no matching tag stays MISSING -- we never estimate it.
+version: "v1"
+
+# A 10-K also repeats older quarters and years. "Annual" facts are the ones
+# spanning roughly a year; anything else (quarters, stubs) is ignored.
+annual_min_days: 350
+annual_max_days: 380
+
+metrics:
+  # --- balance sheet (a value at one date: "instant") ---
+  - name: cash
+    label: Cash and cash equivalents
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:CashAndCashEquivalentsAtCarryingValue
+      - us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents
+  - name: total_assets
+    label: Total assets
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:Assets
+  - name: total_liabilities
+    label: Total liabilities
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:Liabilities
+  - name: stockholders_equity
+    label: Total stockholders' equity
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:StockholdersEquity
+      - us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest
+  - name: long_term_debt
+    label: Debt (long-term debt or convertible notes)
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:LongTermDebtNoncurrent
+      - us-gaap:LongTermDebt
+      - us-gaap:ConvertibleNotesPayableNoncurrent
+      # Found via a real filing (Planet Labs reports its convertible notes
+      # under this tag). Can include a current portion -- see LEARNING.md.
+      - us-gaap:ConvertibleNotesPayable
+
+  # --- income / cash flow (a total over a period: "duration") ---
+  - name: revenue
+    label: Revenue
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:Revenues
+      - us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax
+  - name: net_income
+    label: Net income (loss)
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:NetIncomeLoss
+      - us-gaap:ProfitLoss
+  - name: operating_cash_flow
+    label: Net cash from operating activities
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:NetCashProvidedByUsedInOperatingActivities

@@ -10,6 +10,7 @@ from app.config import settings
 from app.core.exceptions import FilingNotFoundError, UpstreamProviderError
 
 _SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
+_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 _ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik_int}/{accession_nodash}/{document}"
 
 
@@ -75,6 +76,9 @@ class EdgarSecClient(SecFilingClient):
 
     async def download_document(self, ref: FilingRef) -> str:
         return (await self._get(ref.source_url)).text
+
+    async def get_company_facts(self, cik: str) -> dict[str, Any]:
+        return await self._get_json(_FACTS_URL.format(cik=cik.zfill(10)))
 
     async def _get_json(self, url: str) -> dict[str, Any]:
         response = await self._get(url)

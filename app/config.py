@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     chunk_max_chars: int = 1500
 
     scoring_config_path: str = "config/scoring.yaml"
+    financial_metrics_config_path: str = "config/financial_metrics.yaml"
     themes_config_dir: str = "data/themes"
     universe_data_dir: str = "data/universe"
 

@@ -292,12 +292,13 @@ exceed the ~1 request/second pace; throttling is not implemented yet.
   per Item, the span with the most text. Inline-XBRL filings also carry a
   hidden `ix:header` block that must be stripped or it pollutes the text.
   The parser is tested on synthetic filings; see the next point.
-- **The real EDGAR client has only been exercised against mocked HTTP, not
-  against live SEC**, because that needs a contact email for the User-Agent.
-  Run one real ingestion (`SEC_PROVIDER=edgar`) and look at the
-  `sections_found` / `sections_missing` it reports before trusting the
-  parser on real filings. Small companies that write "not required for
-  smaller reporting companies" under Item 1A will correctly show it missing.
+- **The EDGAR client has now run against live SEC** (one real ingestion of
+  Planet Labs' 10-K, filed 2026-03-23: 282 chunks; Items 1, 1A, 7 and 7A
+  found). Item 3 correctly shows as missing: the real filing only says "See
+  discussion under Legal Proceedings in Note 10" (~170 characters, under
+  `MIN_SECTION_CHARS`), and the real text lives in the financial statement
+  notes. Small companies that write "not required for smaller reporting
+  companies" under Item 1A will likewise show it missing.
 - **Chunk size is a real trade-off.** In a check with the real `bge-small`
   model, the query "what could go wrong if our biggest buyers walk away"
   ranked the Market Risk chunk (0.625) just above the Risk Factors chunk
@@ -311,3 +312,84 @@ exceed the ~1 request/second pace; throttling is not implemented yet.
   second flag to drift out of sync.
 - **No overlap between chunks.** Deliberate simplicity; adding it is an
   exercise.
+
+## Slice 4, step 1 — structured financials from SEC's XBRL API
+
+(The first piece of Slice 4: the numbers the brief's "balance-sheet health"
+section will cite. Brief generation itself is still to come.)
+
+### Why this exists
+
+The 10-K text pipeline is the wrong tool for numbers. Item 8 (the financial
+statements) is deliberately not ingested, and `html_to_text` flattens tables
+into one line per row, so a column header ("2026") ends up separated from its
+numbers. Embedding that would give an LLM figures it can't reliably place in
+a year. SEC publishes the same numbers in structured form (XBRL), already
+labelled with the period and the filing they came from. So: **text for
+narrative, XBRL for numbers.**
+
+### What was added
+
+- `SecFilingClient.get_company_facts(cik)` on the existing client (same
+  User-Agent, throttle and error handling):
+  `GET data.sec.gov/api/xbrl/companyfacts/CIK##########.json`. The fixture
+  client serves a synthetic payload in the same shape.
+- `config/financial_metrics.yaml`: our metric names (cash, total assets and
+  liabilities, equity, debt, revenue, net income, operating cash flow) and an
+  ordered list of XBRL tags that may carry each one.
+- `app/services/xbrl_facts.py`: a pure function that picks one filing's
+  figures out of the payload.
+- `financial_fact` table (migration `0004`), tied to `filing` (cascade delete).
+- `POST /companies/{ticker}/financials/ingest` and
+  `GET /companies/{ticker}/financials`.
+
+### Reading order
+
+1. `config/financial_metrics.yaml`, then `app/services/xbrl_facts.py`.
+2. `fixture_company_facts` in `app/clients/sec/fixture.py` (the awkward cases
+   it includes are what the unit tests exercise).
+3. `tests/unit/test_xbrl_facts.py`.
+4. `app/models/financial_fact.py`, `repositories/fact_repo.py`,
+   `services/financials_service.py`, and the two new routes.
+
+### Concepts introduced
+
+- **The payload is every value the company ever tagged**, across all
+  filings. A given 10-K's own figures are the entries whose `accn`
+  (accession number) matches. That also means each figure carries its source
+  filing, which is what makes it citable.
+- **A 10-K shows two years side by side**, so its figures include the prior
+  year. The extractor keeps current and prior year per metric (useful for
+  "what changed vs. last year").
+- **Instant vs. duration.** Balance-sheet items are a value at a date; income
+  and cash-flow items cover a period. For flows, only periods of roughly a
+  year are kept (350-380 days, from config); quarters repeated inside a 10-K
+  are ignored.
+- **Tag aliases.** Companies disagree on tag names, so each metric has an
+  ordered list; the first tag with a value for the current fiscal year wins.
+  A metric with no matching tag stays missing.
+- **`Decimal` / `Numeric`, not float.** Values are parsed via `Decimal(str(v))`
+  and stored as `Numeric(24, 2)`: exact decimals like C# `decimal` / Java
+  `BigDecimal`.
+
+### Things worth knowing
+
+- **Tested live on Planet Labs, and it found a real gap.** The first config
+  reported debt as missing even though liabilities had jumped from $193M to
+  $957M. The company reports its convertible notes under
+  `us-gaap:ConvertibleNotesPayable`, which wasn't in the alias list. Adding
+  it fixed this (regression test: `test_convertible_notes_tag_counts_as_debt`).
+  Expect this to recur: **a metric showing "missing" may mean "tagged
+  differently", not "doesn't exist"**. Check the company's actual tags before
+  concluding either.
+- **That tag can include a current portion**, unlike "non-current" debt, so
+  the label says "Debt (long-term debt or convertible notes)". Don't compute
+  debt ratios from it without checking the filing.
+- **The figures are as reported**, in USD, with no ratios computed. Planet
+  Labs' fiscal year ends in January (FYE 2026-01-31), so "FY2026" there is
+  mostly calendar 2025.
+- **Facts can lag a new filing** by hours or days; if they aren't there yet,
+  every metric comes back missing rather than erroring.
+- Facts are cached per filing: re-running the POST does not call SEC again.
+  To refresh (for example after editing the tag list), delete that filing's
+  rows from `financial_fact` first.

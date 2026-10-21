@@ -132,6 +132,22 @@ filing. For real filings set `SEC_PROVIDER=edgar` and `SEC_CONTACT_EMAIL`
 to an address you control; for real semantic search set
 `EMBEDDING_PROVIDER=local`.
 
+## Financial numbers (XBRL)
+
+Numbers for the brief's balance-sheet section come from SEC's structured
+XBRL data, not from the 10-K text (the parser flattens tables and skips the
+financial statements on purpose):
+
+```bash
+# after the filing is ingested
+curl -X POST -H "X-API-Key: dev-local-key" localhost:8000/companies/PL/financials/ingest
+curl -H "X-API-Key: dev-local-key" localhost:8000/companies/PL/financials
+```
+
+Which metrics to take, and which XBRL tags may carry them, is config
+(`config/financial_metrics.yaml`). A metric SEC has no matching tag for is
+listed under `metrics_missing`, never estimated.
+
 ## Tech stack
 
 Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2.0 · Alembic · Postgres +

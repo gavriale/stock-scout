@@ -137,3 +137,28 @@ verify it worked.
    cap, and check `sections_found` / `sections_missing`. If a real filing
    exposes a parsing gap, add the failing text as a case in
    `tests/unit/test_filing_parser.py` first, then fix the parser.
+
+## Slice 4, step 1 (XBRL financials)
+
+1. **Check another company's tags.** Ingest a second real filing (set
+   `SEC_PROVIDER=edgar`) and its financials. If any metric is missing, look
+   at the company's real tags (`data.sec.gov/api/xbrl/companyfacts/...`) and
+   decide: add an alias to `config/financial_metrics.yaml`, or genuinely
+   missing? Add a regression test for each alias you add.
+   - Verify: `metrics_missing` in the response.
+
+2. **Add a metric: shares outstanding or R&D expense.** One YAML entry, no
+   code change. Note shares use a unit other than USD.
+   - Files: `config/financial_metrics.yaml`.
+   - Verify: a unit test in `tests/unit/test_xbrl_facts.py` using
+     `fixture_company_facts` with the new tag added.
+
+3. **Compute a derived ratio in code, not in the LLM.** Debt-to-equity
+   or cash runway (cash / operating cash burn) from the stored facts, as a
+   plain function with unit tests. Return nothing when an input is missing.
+   - Files: a new `app/services/ratios.py`, tests beside it.
+
+4. **Split current vs. non-current debt.** Today's `long_term_debt` can
+   include a current portion. Add separate metrics for each and decide how the
+   response should present them.
+   - Files: `config/financial_metrics.yaml`, tests.

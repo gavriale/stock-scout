@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from pydantic import BaseModel
 
@@ -30,3 +31,23 @@ class SearchResponse(BaseModel):
     filing_date: date
     embedding_model: str
     results: list[ChunkOut]
+
+
+class FinancialFactOut(BaseModel):
+    metric: str
+    label: str
+    value: Decimal
+    unit: str
+    period_start: date | None  # None = a balance-sheet value at one date
+    period_end: date
+    xbrl_tag: str  # the XBRL tag the number came from -- part of the citation
+
+
+class FinancialsResponse(BaseModel):
+    ticker: str
+    accession_number: str  # every fact below comes from this filing
+    filing_date: date
+    fiscal_year_end: date | None
+    already_ingested: bool | None = None  # only set by the POST (ingest) route
+    facts: list[FinancialFactOut]  # current fiscal year and, where tagged, the prior year
+    metrics_missing: list[str]  # no matching XBRL tag in this filing -- shown, not guessed
