@@ -174,6 +174,15 @@ research-lead disclaimer.
 
 What goes in each section lives in `config/brief.yaml`.
 
+### Measuring retrieval
+
+```bash
+python -m app.scripts.eval_retrieval --provider local --chunk-sizes 400 800 1500 3000
+```
+
+Scores how often the right passage ranks first on a synthetic 10-K (no database
+needed). Results and what they mean are in `docs/RAG.md`.
+
 ## Tech stack
 
 Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2.0 · Alembic · Postgres +

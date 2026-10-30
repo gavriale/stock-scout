@@ -1,0 +1,79 @@
+# Questions for measuring retrieval quality against data/eval/synthetic_10k.html.
+#
+# A question is "answered" when one of the top-k retrieved chunks contains
+# `must_contain` (case-insensitive). `expected_item` is the 10-K Item that
+# answer lives in; a unit test checks both against the document, so a typo
+# here fails CI instead of silently skewing the numbers.
+#
+# answerable: false = the text we store cannot answer it (the information is
+# absent, or sits in Item 8 which we deliberately do not ingest). A good
+# system should show LOW similarity for these; see the eval report.
+version: "v1"
+
+questions:
+  - question: Who are the company's main customers and how long are the contracts?
+    expected_item: "1"
+    must_contain: average term of six years
+    note: Easy. The question shares words with the answer.
+
+  - question: What would happen if our biggest buyers walked away?
+    expected_item: "1A"
+    must_contain: Three customers accounted for 71%
+    note: >-
+      Hard. No shared keywords ("buyers" vs "customers", "walked away" vs
+      "reduced its purchases"), and the MD&A and Item 7A also talk about
+      customer concentration, so they are tempting wrong answers.
+
+  - question: How much cash does the company have and is it enough?
+    expected_item: "7"
+    must_contain: $96.8 million
+
+  - question: Does the company have any debt covenants?
+    expected_item: "7"
+    must_contain: minimum liquidity of $40 million
+
+  - question: Are there any lawsuits against the company?
+    expected_item: "3"
+    must_contain: former subcontractor
+
+  - question: Why did profit margins improve?
+    expected_item: "7"
+    must_contain: Gross margin was 22.4%
+
+  - question: What happens to costs if interest rates rise?
+    expected_item: "7A"
+    must_contain: ten percent change in interest rates
+
+  - question: Who does the company compete with?
+    expected_item: "1"
+    must_contain: state-owned suppliers
+
+  - question: What could delay the plant expansion?
+    expected_item: "1A"
+    must_contain: cost overruns, equipment lead times
+
+  - question: Is the business dependent on a single supplier?
+    expected_item: "1A"
+    must_contain: single-source supplier
+
+  - question: How large is the contracted backlog?
+    expected_item: "7"
+    must_contain: $640 million
+
+  - question: How many people work at the company?
+    expected_item: "1"
+    must_contain: 612 full-time employees
+
+  - question: Who is the chief executive officer?
+    answerable: false
+    note: Not stated anywhere in the stored sections.
+
+  - question: What dividend per share did the company pay?
+    answerable: false
+    note: Not stated anywhere in the stored sections.
+
+  - question: What were the company's total assets?
+    answerable: false
+    note: >-
+      The figure exists in the filing, but in Item 8, which we do not ingest.
+      This is why numbers come from XBRL, not from text search.

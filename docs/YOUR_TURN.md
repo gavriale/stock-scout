@@ -188,3 +188,35 @@ verify it worked.
    - Files: `app/services/brief_service.py`.
    - Verify: an integration test asserting no `chunk_id` appears in two
      sections.
+
+## RAG evaluation
+
+1. **Run the sweep and write down what surprised you.** Run
+   `python -m app.scripts.eval_retrieval --provider local --chunk-sizes 400 800 1500 3000 --verbose`
+   and the same with `--restrict`. Pick one question that fails at 1500 and
+   explain, from the chunk text, why it fails.
+   - Files: none to edit.
+   - Verify: you can say which Item the wrong top chunk came from and why it
+     looked similar.
+
+2. **Measure overlap.** Add overlap to `chunk_text` (Slice 3, exercise 2), pass
+   it into `build_chunks`, and compare hit@1 and MRR before and after at 400 and
+   800 characters.
+   - Files: `app/services/chunker.py`, `app/services/retrieval_eval.py`,
+     `app/scripts/eval_retrieval.py`.
+   - Verify: a table of before and after, plus a unit test for the overlap.
+
+3. **Evaluate on a real filing.** Add `--html` and `--questions` options to the
+   script, save one real 10-K's HTML locally, and write 10 questions about it
+   with the phrase that proves each answer. Compare against the synthetic
+   results.
+   - Files: `app/scripts/eval_retrieval.py`, a new questions file (keep real
+     filings out of git).
+   - Verify: the same table for the real filing. Does 1500 still look worst?
+
+4. **Try a query prefix.** The BGE model card describes an optional instruction
+   to put in front of short queries. Read it, add it as an option when embedding
+   questions (not chunks), and measure whether it helps.
+   - Files: `app/clients/embeddings/sentence_transformer.py`, the eval script.
+   - Verify: hit@1 and MRR with and without it, on both the synthetic and the
+     real filing.

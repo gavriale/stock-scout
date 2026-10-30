@@ -480,3 +480,27 @@ now come together into a brief.)
   `docs/IDEAS.md`.
 - **"What changed vs. prior year" is only what the XBRL figures show** (plus
   quoted MD&A text). The 10-K's prior-year *text* is not compared.
+
+## RAG deep-dive (not tied to one slice)
+
+Retrieval-augmented generation touches Slices 3 and 4. `docs/RAG.md` explains
+it in one place, and the guide page has a seven-chapter version.
+
+What was added to make it measurable:
+
+- `data/eval/`: a synthetic 10-K with deliberate traps, and 15 questions
+  (12 answerable, 3 not).
+- `app/services/retrieval_eval.py`: parse, chunk, embed, rank and score with
+  hit@k, MRR and a random-guess baseline. Pure Python, no database.
+- `app/scripts/eval_retrieval.py`: runs it from the command line.
+- `tests/unit/test_retrieval_eval.py`: checks the eval data matches the
+  document, and checks the scoring maths with hand-made vectors.
+
+Reading order: `docs/RAG.md`, then `app/services/retrieval_eval.py`, then its
+test, then run the script yourself with `--verbose`.
+
+Findings worth remembering: smaller chunks ranked the right passage higher on
+this document; searching inside the right Item helped; the real model beat the
+keyword-only fake by a wide margin; and similarity scores cannot tell an
+answerable question from an unanswerable one, so there is no score cutoff for
+"not found".
