@@ -1,0 +1,52 @@
+# What a company brief contains and how each part is retrieved. Edit this
+# file to add, remove or re-word a section -- no code change needed.
+#
+# For every section the service gathers "sources": passages from the stored
+# 10-K (found by embedding `query` and searching inside `section_item`) and,
+# where `facts` / `yoy` are set, numbers from the stored XBRL facts. A
+# section with no sources is reported as "not_supported" -- never filled in.
+version: "v1"
+
+disclaimer: >-
+  Research lead only, not investment advice. This brief is assembled from one
+  10-K filing and its XBRL data and may be incomplete or out of date. Verify
+  every figure against the filing before relying on it.
+
+sections:
+  - id: business_summary
+    title: Business summary
+    instruction: Summarize what the company does, its products or services, and who its customers are.
+    query: what the company does, its products and services, customers and markets
+    section_item: "1"
+    top_k: 3
+
+  - id: revenue_drivers
+    title: Revenue drivers
+    instruction: Explain what drove revenue in the latest fiscal year, using only what the sources state.
+    query: what drove revenue growth, customers, pricing and volume
+    section_item: "7"
+    top_k: 3
+    facts: [revenue]
+
+  - id: key_risks
+    title: Key risks
+    instruction: List the most significant risks the company itself says it faces.
+    query: principal risks, customer concentration, competition, regulation and net losses
+    section_item: "1A"
+    top_k: 4
+
+  - id: balance_sheet_health
+    title: Balance-sheet health
+    instruction: Describe liquidity and leverage (cash, debt, assets, liabilities, equity) using only the sources.
+    query: liquidity and capital resources, cash, debt and obligations
+    section_item: "7"
+    top_k: 2
+    facts: [cash, total_assets, total_liabilities, stockholders_equity, long_term_debt]
+
+  - id: changes_vs_prior_year
+    title: Changes vs. prior year
+    instruction: State what changed compared with the prior fiscal year, using only the sources.
+    query: compared to the prior year, increase or decrease
+    section_item: "7"
+    top_k: 2
+    yoy: true

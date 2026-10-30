@@ -14,3 +14,10 @@ Things worth considering later, out of scope for the current slice plan in
   BALANCE_SHEET/CASH_FLOW are genuinely free-tier or premium-only — the
   shared MCP connector's key returned an ambiguous "premium endpoint"
   message on one call during Slice 1 that wasn't fully conclusive.
+- Store generated briefs (a `brief` table keyed by filing and generator) so
+  a brief can be re-read and compared without recomputing; useful once an LLM
+  makes each one cost money.
+- A second pass that asks a model to check each claim against its cited
+  sources (a faithfulness check), as a step after the cheap citation check.
+- Compare this year's and last year's 10-K *text* (Item 1A, Item 7) for
+  "what changed", not just the XBRL numbers.

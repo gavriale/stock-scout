@@ -49,7 +49,19 @@ class Settings(BaseSettings):
     # roughly 300-400 tokens, comfortably inside bge-small's 512-token window).
     chunk_max_chars: int = 1500
 
+    # How the company brief is written. "extractive" (default) calls no LLM:
+    # it returns the matching 10-K passages verbatim plus the XBRL numbers, each
+    # with a citation. "fake" is a canned LLM for offline development. "claude"
+    # asks Anthropic's API to write the text and REQUIRES ANTHROPIC_API_KEY
+    # (a paid API key, separate from a Claude.ai / Claude Code subscription).
+    brief_provider: str = "extractive"
+    anthropic_api_key: str | None = None
+    llm_model: str = "claude-sonnet-5-5"
+    llm_max_tokens: int = 1500
+    llm_timeout_seconds: float = 60.0
+
     scoring_config_path: str = "config/scoring.yaml"
+    brief_config_path: str = "config/brief.yaml"
     financial_metrics_config_path: str = "config/financial_metrics.yaml"
     themes_config_dir: str = "data/themes"
     universe_data_dir: str = "data/universe"

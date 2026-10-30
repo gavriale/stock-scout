@@ -162,3 +162,29 @@ verify it worked.
    include a current portion. Add separate metrics for each and decide how the
    response should present them.
    - Files: `config/financial_metrics.yaml`, tests.
+
+## Slice 4, step 2 (cited briefs)
+
+1. **Add a section with YAML only.** For example "Legal proceedings" from
+   Item 3. One entry in `config/brief.yaml`, no code change. Note what the
+   section does when Item 3 is missing from the filing.
+   - Files: `config/brief.yaml`, and the `SECTION_IDS` list in
+     `tests/integration/test_brief_endpoint.py`.
+   - Verify: the endpoint returns it; temporarily point it at an Item the
+     fixture filing lacks and check `not_supported` and its `reason`.
+
+2. **Check the numbers in LLM claims.** Add a pure function that extracts
+   the numbers from a claim's text and returns False if any of them is absent
+   from the cited sources' text. Use it in `_write_section` to drop claims that
+   fail, and count them in `dropped_claims`.
+   - Files: `app/services/brief_llm.py`, `app/services/brief_service.py`.
+   - Verify: unit tests in `tests/unit/test_brief_llm.py`, including a claim
+     that cites a real source but states a different number.
+
+3. **Stop passages repeating across sections.** Item 7 feeds three sections,
+   so one paragraph can show up in all of them. Make `_gather` skip a chunk
+   already used by an earlier section, and decide what a section does if that
+   leaves it empty.
+   - Files: `app/services/brief_service.py`.
+   - Verify: an integration test asserting no `chunk_id` appears in two
+     sections.

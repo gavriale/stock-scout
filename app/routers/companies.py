@@ -2,9 +2,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.clients.embeddings import EmbeddingProvider, get_embedding_provider
+from app.clients.llm import LlmClient, get_llm_client
 from app.clients.sec import SecFilingClient, get_sec_client
 from app.core.security import require_api_key
 from app.db.session import get_db
+from app.schemas.brief import BriefItemOut, BriefResponse, BriefSectionOut, CitationOut
 from app.schemas.filing import (
     ChunkOut,
     FinancialFactOut,
@@ -12,7 +14,7 @@ from app.schemas.filing import (
     IngestResponse,
     SearchResponse,
 )
-from app.services import filing_service, financials_service
+from app.services import brief_service, filing_service, financials_service
 from app.services.config_loader import load_financial_metrics_config
 from app.services.financials_service import FinancialsResult
 
@@ -121,6 +123,55 @@ async def ingest_financials(
     """
     result = await financials_service.ingest_financials(db, sec_client, ticker)
     return _financials_response(result, result.already_ingested)
+
+
+@router.post("/{ticker}/brief")
+async def generate_brief(
+    ticker: str,
+    db: Session = Depends(get_db),
+    embedder: EmbeddingProvider = Depends(get_embedding_provider),
+    llm: LlmClient | None = Depends(get_llm_client),
+) -> BriefResponse:
+    """A cited brief on the company's latest ingested 10-K: business summary,
+    revenue drivers, key risks, balance-sheet health, and changes vs. the
+    prior year. Every statement carries a citation to a 10-K passage or an
+    XBRL figure; a section the filing can't support says so.
+
+    POST (not GET) because with an LLM provider this costs a model call.
+    `async def` because that call is outbound HTTP. With the default
+    BRIEF_PROVIDER=extractive no LLM is involved at all.
+    """
+    result = await brief_service.generate_brief(db, embedder, llm, ticker)
+    return BriefResponse(
+        ticker=result.company.ticker,
+        accession_number=result.filing.accession_number,
+        filing_date=result.filing.filing_date,
+        generator=result.generator,
+        disclaimer=result.disclaimer,
+        sections=[
+            BriefSectionOut(
+                id=s.id,
+                title=s.title,
+                status=s.status,
+                items=[
+                    BriefItemOut(
+                        text=i.text,
+                        # Citation is a dataclass, CitationOut a Pydantic model:
+                        # same field names, so model_validate(..., from_attributes=True)
+                        # copies one into the other.
+                        citations=[
+                            CitationOut.model_validate(c, from_attributes=True) for c in i.citations
+                        ],
+                    )
+                    for i in s.items
+                ],
+                reason=s.reason,
+                gaps=s.gaps,
+                dropped_claims=s.dropped_claims,
+            )
+            for s in result.sections
+        ],
+    )
 
 
 @router.get("/{ticker}/financials")

@@ -393,3 +393,90 @@ narrative, XBRL for numbers.**
 - Facts are cached per filing: re-running the POST does not call SEC again.
   To refresh (for example after editing the tag list), delete that filing's
   rows from `financial_fact` first.
+
+## Slice 4, step 2 — cited company briefs
+
+(Completes Slice 4. The retrieval from Slice 3 and the numbers from step 1
+now come together into a brief.)
+
+### What was added
+
+- `POST /companies/{ticker}/brief`: five sections (business summary, revenue
+  drivers, key risks, balance-sheet health, changes vs. prior year). What each
+  section asks for is config: `config/brief.yaml`.
+- **Sources.** For each section the service gathers numbered, citable sources:
+  10-K passages found by vector search inside one Item, plus XBRL figures
+  (`app/services/brief_sources.py`). Year-on-year changes are computed in
+  code there, never by a model.
+- **Two ways to write the text**, chosen by `BRIEF_PROVIDER`:
+  - `extractive` (default, no LLM, no key): each source is returned as-is,
+    passages quoted verbatim, with its citation.
+  - `fake` / `claude`: an `LlmClient` (`app/clients/llm/`) writes sentences
+    from the sources. `app/services/brief_llm.py` builds the prompt and checks
+    the reply: a claim with no citation, or one citing a source id we never
+    offered, is dropped and counted.
+- A section with nothing to say it from returns `not_supported` plus a reason
+  (and the LLM is not called). Wanted figures the filing doesn't report are
+  listed under `gaps`.
+- `filing_service.get_searchable_filing`: the "latest filing, and its vectors
+  match the configured model" check, pulled out of `search_filing` so search
+  and brief share it.
+- 53 new tests: pure helpers, the Claude client against a mocked transport,
+  section writing, and the endpoint against a real Postgres.
+
+### Reading order
+
+1. `config/brief.yaml` — the whole shape of a brief, as data.
+2. `app/services/brief_sources.py` — `Citation`, `Source`, and the three
+   pure builders. `tests/unit/test_brief_sources.py` shows each rule.
+3. `app/services/brief_llm.py` — the prompt contract and `parse_claims`.
+   Read `tests/unit/test_brief_llm.py` next to it.
+4. `app/clients/llm/` — `base.py`, `fake.py`, then `claude.py`.
+5. `app/services/brief_service.py` — `_gather` (all DB work), then
+   `generate_brief` and `_write_section`.
+6. `app/schemas/brief.py` and the route in `app/routers/companies.py`.
+7. `tests/unit/test_brief_service.py`, then
+   `tests/integration/test_brief_endpoint.py`.
+
+### Concepts introduced
+
+- **A dependency that may be `None`** (`get_llm_client`): the same `Depends`
+  factory pattern as the other clients, except "no LLM" is a valid answer and
+  the service branches on it. In Spring you would more likely register a
+  no-op bean; here an explicit `None` keeps the extractive path visibly
+  separate.
+- **Treating model output as untrusted input** (`parse_claims`): the reply is
+  parsed and validated like any request body from outside. Garbage means
+  `UpstreamProviderError` (502); individual bad claims are dropped. Compare
+  validating a deserialized DTO before using it.
+- **Frozen dataclasses** (`Citation`): `@dataclass(frozen=True)` makes
+  instances immutable and hashable, so `dict.fromkeys(citations)` removes
+  duplicates while keeping order. Close to a C# `record` or a Java record.
+- **`from_attributes=True`** (router): `CitationOut.model_validate(c,
+  from_attributes=True)` builds a Pydantic model from any object with matching
+  attribute names, here a dataclass. Same job as AutoMapper / ModelMapper.
+- **Sync work gathered in one threadpool call** (`_gather`): all DB reads and
+  embedding happen in one sync function run with a single `run_in_threadpool`;
+  only the LLM call is awaited. Keeps one `Session` on one thread, the lesson
+  from Slice 1.
+
+### Things worth knowing
+
+- **A valid citation is not a faithful one.** The check guarantees every
+  surviving claim points at a real source we offered. It does not check that
+  the source says what the claim says. In extractive mode this can't happen
+  (nothing is paraphrased); with an LLM it can, so spot-check using the
+  `excerpt` on each citation. A numeric check is one of the exercises.
+- **The Claude client has only run against a mocked transport.** There is no
+  API key here, so the prompt and parsing are tested but never seen a real
+  model. Expect to tune the prompt on first real use.
+- **One LLM call per section** (five per brief), no retries yet. Retry and
+  backoff arrive with the agent slice, for every external call at once.
+- **Extractive briefs repeat passages.** Item 7 feeds three sections, so the
+  same MD&A paragraph can appear under several of them. Passages are ranked by
+  the embedder, and with the default `fake` embedder that ranking is crude;
+  use `EMBEDDING_PROVIDER=local` for meaningful order.
+- **Briefs are not stored.** Each POST recomputes. Storing them is in
+  `docs/IDEAS.md`.
+- **"What changed vs. prior year" is only what the XBRL figures show** (plus
+  quoted MD&A text). The 10-K's prior-year *text* is not compared.

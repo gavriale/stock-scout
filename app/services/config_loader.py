@@ -5,7 +5,12 @@ import yaml
 
 from app.config import settings
 from app.core.exceptions import ThemeNotFoundError
-from app.services.config_models import FinancialMetricsConfig, ScoringConfig, ThemeConfig
+from app.services.config_models import (
+    BriefConfig,
+    FinancialMetricsConfig,
+    ScoringConfig,
+    ThemeConfig,
+)
 
 
 @lru_cache
@@ -36,3 +41,9 @@ def load_theme_config(slug: str) -> ThemeConfig:
 def load_financial_metrics_config() -> FinancialMetricsConfig:
     path = Path(settings.financial_metrics_config_path)
     return FinancialMetricsConfig.model_validate(yaml.safe_load(path.read_text()))
+
+
+@lru_cache
+def load_brief_config() -> BriefConfig:
+    path = Path(settings.brief_config_path)
+    return BriefConfig.model_validate(yaml.safe_load(path.read_text()))

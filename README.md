@@ -12,12 +12,13 @@ Energy, Silicon Photonics, Robotics, Space), deep-dives survivors via their
 Built as a teaching project, in vertical slices — see `kickoff_prompt.md`
 for the full brief and `docs/LEARNING.md` for a per-slice reading guide.
 
-**Status: Slice 3** — six themes (AI, Quantum Computing, Nuclear Energy,
+**Status: Slice 4** — six themes (AI, Quantum Computing, Nuclear Energy,
 Silicon Photonics, Robotics, Space), each a YAML config plus a curated seed
 list, a configurable scoring model with a screening endpoint per theme, and
 10-K ingestion: an `active` company's latest 10-K is fetched from SEC EDGAR,
 split into sections, embedded locally and stored in pgvector, with a
-semantic search endpoint over it. (Generating briefs from it is Slice 4.)
+semantic search endpoint over it. Slice 4 adds structured XBRL financials
+and cited company briefs built from the stored filing.
 
 ## Quickstart
 
@@ -147,6 +148,31 @@ curl -H "X-API-Key: dev-local-key" localhost:8000/companies/PL/financials
 Which metrics to take, and which XBRL tags may carry them, is config
 (`config/financial_metrics.yaml`). A metric SEC has no matching tag for is
 listed under `metrics_missing`, never estimated.
+
+## Company briefs
+
+```bash
+# after the filing and its financials are ingested
+curl -X POST -H "X-API-Key: dev-local-key" localhost:8000/companies/PL/brief
+```
+
+Returns five sections (business summary, revenue drivers, key risks,
+balance-sheet health, changes vs. prior year). Every statement carries a
+citation: a 10-K passage (Item, chunk) or an XBRL figure (tag, period). A
+section the filing cannot support says `not_supported` and why; figures the
+filing does not report are listed under `gaps`. The response includes the
+research-lead disclaimer.
+
+`BRIEF_PROVIDER` picks how the text is produced:
+
+- `extractive` (default): **no LLM, no key.** Matching passages are quoted
+  verbatim, numbers come from XBRL, year-on-year changes are computed in code.
+- `fake`: canned LLM output for offline development.
+- `claude`: the Anthropic API writes the sentences from the same sources (needs
+  `ANTHROPIC_API_KEY`, a paid API key). Claims without a valid citation are
+  dropped. Not yet run against the live API.
+
+What goes in each section lives in `config/brief.yaml`.
 
 ## Tech stack
 

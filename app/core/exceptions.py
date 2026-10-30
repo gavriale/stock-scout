@@ -52,6 +52,14 @@ class EmbeddingModelMismatchError(AppError):
     status_code = 409
 
 
+class LlmNotConfiguredError(AppError):
+    """BRIEF_PROVIDER asks for an LLM but its settings (for example the API
+    key) are missing. 503: the service can't do this until it is configured.
+    """
+
+    status_code = 503
+
+
 class UnauthorizedError(AppError):
     status_code = 401
 

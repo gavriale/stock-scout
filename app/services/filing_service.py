@@ -130,19 +130,13 @@ def _section_names_present(db: Session, filing_id: int) -> list[str]:
     return [name for item, name in KEPT_SECTIONS.items() if item in present]
 
 
-def search_filing(
-    db: Session,
-    embedder: EmbeddingProvider,
-    ticker: str,
-    query: str,
-    limit: int,
-    section_item: str | None,
-) -> SearchResult:
-    """Semantic search over a company's most recently ingested 10-K.
-
-    Plain sync function: called from a sync `def` route, which FastAPI runs
-    in its threadpool automatically -- no async needed because there is no
-    outbound HTTP here, only a DB query and a CPU-bound embedding.
+def get_searchable_filing(
+    db: Session, embedder: EmbeddingProvider, ticker: str
+) -> tuple[Company, Filing]:
+    """The company and its latest stored 10-K, ready for vector search: raises
+    if there is no filing, or if its vectors came from a different embedding
+    model than `embedder` (such vectors can't be compared). Shared by the
+    search and brief features.
     """
     company = _get_company_or_404(db, ticker)
     filing = filing_repo.get_latest_for_company(db, company.id)
@@ -157,6 +151,24 @@ def search_filing(
             f"configured model is '{embedder.name}'; vectors from different models can't be "
             "compared. Re-ingest the filing with the current model."
         )
+    return company, filing
+
+
+def search_filing(
+    db: Session,
+    embedder: EmbeddingProvider,
+    ticker: str,
+    query: str,
+    limit: int,
+    section_item: str | None,
+) -> SearchResult:
+    """Semantic search over a company's most recently ingested 10-K.
+
+    Plain sync function: called from a sync `def` route, which FastAPI runs
+    in its threadpool automatically -- no async needed because there is no
+    outbound HTTP here, only a DB query and a CPU-bound embedding.
+    """
+    company, filing = get_searchable_filing(db, embedder, ticker)
 
     query_vector = embedder.embed([query])[0]
     matches = filing_repo.search_chunks(
