@@ -26,7 +26,7 @@ from app.agent.trace import Trace
 logger = logging.getLogger("stock_scout.agent")
 
 MAX_ITEM_CHARS = 600  # one quoted passage or claim in a compact brief
-MAX_ITEMS_PER_SECTION = 6
+MAX_ITEMS_PER_SECTION = 10  # the biggest brief section has 10 items; 6 hid real content
 
 
 # --- input schemas: these become the tool descriptions the model reads -------

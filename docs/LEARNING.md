@@ -557,9 +557,11 @@ answerable question from an unanswerable one, so there is no score cutoff for
 
 ### Things worth knowing
 
-- **Not yet seen with the live model.** Wiring is tested against a fake Anthropic
-  server; behaviour (tool choice, wording) is not. Run `python -m app.agent.eval`
-  once you have credits and expect to tune descriptions and the prompt.
+- **First live run done (2026-11-01), on synthetic data.** The seven eval
+  questions pass: tool choice was right and the agent declined what it has no
+  tool for. Two fixes came out of it (an over-broad phrase check, and a cap on
+  brief items that hid content). See `docs/AGENT.md`. Real filings and repeated
+  runs are still untested.
 - **A test double bug taught something real**: the scripted model reused one
   message, so LangGraph saw the same tool-call id twice and believed it was
   already handled. Real models issue new ids every time; the fake now does too.

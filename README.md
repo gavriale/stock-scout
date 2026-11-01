@@ -17,8 +17,9 @@ the code is in `docs/LEARNING.md`.
 
 **Status:** Slices 0-4 and 6 are built, plus a retrieval evaluation. The heat
 index (Slice 5) was dropped on purpose. By default everything runs offline on
-synthetic data. The agent and the Claude brief writer are built for the real
-model but have **not yet run against it** (see [Known limitations](#known-limitations)).
+synthetic data. The agent and the Claude brief writer have had one live run
+against the real model, on that synthetic data only (see
+[Known limitations](#known-limitations) and `docs/AGENT.md`).
 
 ## Contents
 
@@ -380,9 +381,9 @@ How specific failures are handled:
   (measured), so there is no score cutoff for "not found".
 - Briefs are not stored; each request recomputes. In `extractive` mode the same
   passage can appear under several sections.
-- The `claude` brief provider and the agent have never run against the live model.
-  Wiring is tested against a fake of Anthropic's API; tool choice and wording are
-  unobserved.
+- The `claude` brief provider and the agent have run live only once, on the
+  synthetic fixture filing and fixture market data (the seven agent questions
+  pass). Quality on a real 10-K is untested, and prompt tuning has barely begun.
 
 **Security and operations**
 - One shared API key, compared with a plain string comparison (not constant time),

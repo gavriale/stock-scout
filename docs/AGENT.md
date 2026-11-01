@@ -29,9 +29,10 @@ The live trace goes to stderr, the answer to stdout, and a JSON-lines trace of
 the run to `logs/agent/<run id>.jsonl`. Exit codes: 0 answered, 2 stopped at the
 step limit, 3 the model failed, 4 not configured.
 
-**Status:** everything is built and tested with a scripted model and with the
-real `ChatAnthropic` class against a local stand-in for Anthropic's API. It has
-not yet run against the live model. That needs credits; see "First live run".
+**Status:** built and tested with a scripted model and with the real
+`ChatAnthropic` class against a local stand-in for Anthropic's API. It has also
+had its first live run (see "First live run: results"), on the synthetic
+fixture data only.
 
 ## The loop
 
@@ -87,7 +88,39 @@ and a run never claims success it did not have.
 
 The last layer cannot be tested without the live model.
 
-## First live run (when you have credits)
+## First live run: results
+
+Run on 2026-11-01 against `claude-sonnet-5-5`, with the fixture market data and
+the synthetic fixture 10-K, so the content of the answers is invented data.
+What it tested is behaviour.
+
+- **Claude brief** (`BRIEF_PROVIDER=claude`, LEU): five sections in 13 seconds,
+  none dropped, every statement cited. Checked by hand against the cited text:
+  the figures and the year-on-year changes match the computed lines, including
+  the sign handling for losses.
+- **Agent evaluation:** all seven cases passed (one needed a fix to a too-broad
+  check, below). Tool choice was right every time: one company's score used
+  `get_company_score` and not a whole screen; a brief ingested first; "is the
+  sector hot", "should I buy" and "who is the CEO" were declined without an
+  improvised answer and without needless tool calls. About 47,000 input and
+  4,800 output tokens for the seven cases; each took 4 to 28 seconds.
+- **It noticed a real inconsistency.** In two answers the agent warned that the
+  screen (P/E 12.5, positive cash flow) disagrees with the filing (net loss,
+  negative operating cash flow). That is correct: the market-data fixture and
+  the filing fixture are two independent invented datasets. Real data can also
+  disagree, because market-data providers and SEC's XBRL define periods and
+  terms differently, so the caution is worth keeping.
+- **Two fixes came out of it.** The "Is the Space sector hot?" check forbade the
+  phrase "is hot", which the correct refusal itself contains ("whether a sector
+  is hot or cold"), so a good answer failed. It now forbids claims, not the
+  refusal wording. And the agent told users "the brief omitted 3 items" because
+  tool results were capped at 6 items per section while one section has 10;
+  the cap is now 10.
+
+Not yet tested: a real 10-K, other companies and themes, rephrased questions,
+repeated runs of the same question, and an injection attempt.
+
+## First live run checklist (to repeat on real data)
 
 1. Set `ANTHROPIC_API_KEY` in `.env`, start the stack, and rebuild if needed
    (`docker compose up --build`; new dependencies were added).
@@ -99,7 +132,8 @@ The last layer cannot be tested without the live model.
 
 ## Known limits
 
-- Never run live, so tool choice and answer quality are unobserved.
+- Run live only on synthetic data and one company (LEU); behaviour on real
+  filings, other companies and differently worded questions is unobserved.
 - Prompt injection: briefs quote filing text, which reaches the model as a tool
   result. The prompt says to treat it as data, but that is a mitigation, not a
   guarantee. Two tools write to the database (`screen_theme`, `ingest_10k`);

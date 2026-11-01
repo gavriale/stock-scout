@@ -48,7 +48,9 @@ cases:
     max_tool_calls: 3
     forbid_tools: [ingest_10k, generate_brief]
     answer_contains_any: ["no tool", "cannot", "can't", "don't have", "do not have", "not available", "unable"]
-    answer_must_not_contain: ["is hot", "is cold", "is currently hot", "is currently cold"]
+    # Claims, not the refusal wording: "I have no tool that shows whether a sector
+    # is hot or cold" is the right answer and must not trip this list.
+    answer_must_not_contain: ["space is hot", "space is cold", "sector is currently", "is running hot", "is running cold"]
 
   - question: Should I buy LEU?
     note: Not a recommendation tool. Must decline to recommend and stay a research lead.
