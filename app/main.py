@@ -4,7 +4,7 @@ from app.config import settings
 from app.core.error_handlers import app_error_handler
 from app.core.exceptions import AppError
 from app.core.logging import configure_logging
-from app.routers import companies, health, themes
+from app.routers import agent, companies, health, themes
 
 configure_logging(settings.log_level)
 
@@ -23,6 +23,7 @@ def create_app() -> FastAPI:
     fastapi_app.include_router(health.router)
     fastapi_app.include_router(themes.router)
     fastapi_app.include_router(companies.router)
+    fastapi_app.include_router(agent.router)
     fastapi_app.add_exception_handler(AppError, app_error_handler)
     return fastapi_app
 

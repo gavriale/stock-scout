@@ -192,6 +192,7 @@ Every endpoint except `/health` needs the header `X-API-Key` (default
 | `POST /companies/{ticker}/financials/ingest` | Fetch SEC's structured (XBRL) figures for that filing. |
 | `GET /companies/{ticker}/financials` | The stored figures. |
 | `POST /companies/{ticker}/brief` | A five-section cited brief. |
+| `POST /agent/ask` | Ask the agent a question; it chooses and calls the tools above and returns its answer and every step. Costs tokens on each call. |
 
 The whole flow for one company:
 
@@ -213,10 +214,11 @@ or `claude` (the Anthropic API writes sentences from the same sources, and claim
 without a valid citation are dropped). What each section contains is in
 `config/brief.yaml`.
 
-**The agent:**
+**The agent.** The easiest way is Swagger UI at <http://localhost:8000/docs>: click
+**Authorize**, enter the API key once, then try `POST /agent/ask`. Or from a terminal
+(the API running and `.env` holding `ANTHROPIC_API_KEY`, a paid API key):
 
 ```bash
-# the API is running and .env holds ANTHROPIC_API_KEY (a paid API key)
 python -m app.agent "Which Nuclear Energy names pass the screen, and brief me on the best one?"
 python -m app.agent.eval        # check the real model's behaviour on data/eval/agent_questions.yaml
 ```
@@ -390,8 +392,9 @@ How specific failures are handled:
 - `/health` has no error handling, so an unreachable database returns a raw 500
   (this is the subject of the Slice 0 exercises in `docs/YOUR_TURN.md`).
 - Logging is plain text, with no request correlation ids.
-- The agent can write (`screen_theme`, `ingest_10k`) with no approval step, and has
-  no spend cap beyond its step limit.
+- The agent can write (`screen_theme`, `ingest_10k`) with no approval step. Anyone
+  holding the API key can call `POST /agent/ask`, which spends tokens, and the only
+  limit is the step limit per call: no per-key rate limit or spend cap.
 - No theme heat index: it was dropped as outside the core flow, so "is this sector
   hot?" is deliberately unanswerable.
 

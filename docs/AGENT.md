@@ -1,8 +1,24 @@
 # The agent
 
-A command-line agent that answers questions by calling this service's own API
-as tools. It uses LangChain's `create_agent` (built on LangGraph) with Claude
-through `langchain-anthropic`.
+An agent that answers questions by calling this service's own API as tools. It
+uses LangChain's `create_agent` (built on LangGraph) with Claude through
+`langchain-anthropic`. You can use it from Swagger UI or from the command line.
+
+**From Swagger UI** (no terminal): open <http://localhost:8000/docs>, click
+**Authorize** and enter the API key (`dev-local-key` by default), then open
+`POST /agent/ask`, click **Try it out**, and send:
+
+```json
+{"question": "Which Nuclear Energy names pass the screen?", "max_steps": 6}
+```
+
+The response has the `answer`, the `status` (`ok`, `max_steps` or `model_error`;
+the HTTP code is 200 in all three), every tool call with whether it succeeded, token
+counts, and the full `trace`. Without `ANTHROPIC_API_KEY` in the container you get
+a 503 saying so. The call waits until the run finishes, which can take a while,
+and each call costs tokens and can write to the database.
+
+**From a terminal:**
 
 ```bash
 # the API must be running, and .env must hold ANTHROPIC_API_KEY
