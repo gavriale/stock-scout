@@ -11,3 +11,4 @@ venv/
 htmlcov/
 .vscode/
 .idea/
+logs/

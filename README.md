@@ -183,6 +183,22 @@ python -m app.scripts.eval_retrieval --provider local --chunk-sizes 400 800 1500
 Scores how often the right passage ranks first on a synthetic 10-K (no database
 needed). Results and what they mean are in `docs/RAG.md`.
 
+## The agent
+
+```bash
+# the API is running and .env holds ANTHROPIC_API_KEY (a paid API key)
+python -m app.agent "Which Nuclear Energy names pass the screen, and brief me on the best one?"
+python -m app.agent.eval          # run the real model on data/eval/agent_questions.yaml
+```
+
+A LangChain/LangGraph agent that uses this service's endpoints as five tools
+(list themes, screen a theme, get a company's score, ingest a 10-K, generate a
+brief). It handles timeouts, retries with backoff, an unreachable or failing
+service, garbled or empty results and runaway loops, and says so when a step
+fails instead of inventing data. Every run is traced to `logs/agent/`. Details,
+the testing layers and the first-live-run checklist are in `docs/AGENT.md`. It
+has not yet run against the live model.
+
 ## Tech stack
 
 Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2.0 · Alembic · Postgres +

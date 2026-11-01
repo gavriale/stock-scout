@@ -504,3 +504,72 @@ this document; searching inside the right Item helped; the real model beat the
 keyword-only fake by a wide margin; and similarity scores cannot tell an
 answerable question from an unanswerable one, so there is no score cutoff for
 "not found".
+
+## Slice 6 — the agent (LangChain / LangGraph)
+
+### What was added
+
+- `python -m app.agent "question"`: a command-line agent. It is a client of the
+  API (its own HTTP calls, timeouts and key), not code inside the service.
+- Five tools (`app/agent/tools.py`): `list_themes`, `screen_theme`,
+  `get_company_score`, `ingest_10k`, `generate_brief`. `get_company_score` needed
+  a new endpoint, `GET /companies/{ticker}/score`. `list_themes` was added
+  because the agent must not guess theme slugs. There is no heat-index tool.
+- `app/agent/api_client.py`: the HTTP client, with the retry and backoff rules.
+- `app/agent/runner.py`: runs LangGraph's `create_agent`, enforces the step
+  limit, turns model failures into results, and traces every step.
+- `app/agent/trace.py`: in-memory trace, log lines, and a JSON-lines file per run.
+- `app/agent/prompt.py`: the system prompt, which holds the honesty rules.
+- `app/agent/eval.py` + `data/eval/agent_questions.yaml`: runs the real model on
+  seven questions and checks which tools it used and whether it admits limits.
+- 50 new tests across five layers (see `docs/AGENT.md`).
+
+### Reading order
+
+1. `docs/AGENT.md`, then `app/agent/prompt.py` (the rules the model is given).
+2. `app/agent/tools.py`: start with `build_tools`'s `wrap` decorator, then one
+   tool, then the `StructuredTool.from_function` list at the bottom.
+3. `app/agent/api_client.py`: `_request` is the retry loop.
+4. `app/agent/runner.py`: `run_agent`, then `_record_step`.
+5. `tests/unit/agent_fakes.py`, then `test_agent_runner.py`.
+6. `test_agent_anthropic_wiring.py` (the real model class against a fake server).
+7. `tests/integration/test_agent_end_to_end.py`.
+
+### Concepts introduced
+
+- **Tool calling**: the model never runs anything. It returns a structured
+  request ("call `screen_theme` with these arguments") that follows the schema we
+  gave it, our code runs the tool, and the result goes back as a message.
+- **An agent is a loop with a stop condition**: `create_agent` builds a small
+  LangGraph state graph with a "model" node and a "tools" node. State is the
+  list of messages. `recursion_limit` counts node visits, so a limit of `2n + 1`
+  allows `n` tool rounds and the final answer.
+- **Dependency inversion for the model**: the runner takes any `BaseChatModel`.
+  Tests pass `ScriptedChatModel`; the CLI passes `ChatAnthropic`. Same idea as the
+  other client interfaces in this repo.
+- **Failures as data**: tools never raise to the model; they return
+  `{"ok": false, "error": {...}}` so the model must report them.
+- **Idempotency decides retries**: a request that may have done its work (a
+  timeout on a write) is not repeated; one that never arrived (connection
+  refused) is.
+- **Streaming graph updates** (`stream_mode="updates"`): yields each node's
+  output as it happens, which is how the trace is written live.
+
+### Things worth knowing
+
+- **Not yet seen with the live model.** Wiring is tested against a fake Anthropic
+  server; behaviour (tool choice, wording) is not. Run `python -m app.agent.eval`
+  once you have credits and expect to tune descriptions and the prompt.
+- **A test double bug taught something real**: the scripted model reused one
+  message, so LangGraph saw the same tool-call id twice and believed it was
+  already handled. Real models issue new ids every time; the fake now does too.
+- **The step limit stops a fourth request before it runs.** With `max_steps=3`
+  three rounds execute; the model's fourth tool request is never executed. The
+  "what was done" message only lists tools that really ran.
+- **Tool descriptions are prompts.** The model chooses tools from the name,
+  description and schema. `screen_theme`'s description steers it to
+  `get_company_score` when one company is enough.
+- **Cost grows with rounds**: every round resends the whole conversation, so
+  large tool results are paid for again on every later step. That is why
+  `compact_brief` exists.
+- **Injection surface**: briefs quote filing text. See `docs/AGENT.md`.

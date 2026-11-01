@@ -14,3 +14,8 @@ pyyaml>=6.0,<7
 # fetch the CPU-only build instead of the multi-GB CUDA one.
 --extra-index-url https://download.pytorch.org/whl/cpu
 sentence-transformers>=3.3,<6
+# The agent (app/agent/): LangChain 1.x agents run on LangGraph; langchain-anthropic
+# is the adapter for Claude. These pull in the Anthropic SDK as well.
+langchain>=1.4,<2
+langgraph>=1.2,<2
+langchain-anthropic>=1.7,<2

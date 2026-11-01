@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.models.company import Company
 from app.models.screen import ScreenResult
+from app.models.theme import Theme
 
 
 def record_result(
@@ -57,6 +58,34 @@ def get_latest_results(db: Session, theme_id: int) -> list[tuple[ScreenResult, C
         .order_by(Company.ticker)
     )
     return [(row.ScreenResult, row.Company) for row in db.execute(stmt)]
+
+
+def get_latest_for_company(db: Session, company_id: int) -> list[tuple[ScreenResult, Theme]]:
+    """The company's most recent ScreenResult in each theme it was screened
+    for. Same "latest row per group" shape as get_latest_results, grouped by
+    theme instead of by company.
+    """
+    latest_per_theme = (
+        select(
+            ScreenResult.theme_id,
+            func.max(ScreenResult.computed_at).label("max_computed_at"),
+        )
+        .where(ScreenResult.company_id == company_id)
+        .group_by(ScreenResult.theme_id)
+        .subquery()
+    )
+    stmt = (
+        select(ScreenResult, Theme)
+        .join(Theme, Theme.id == ScreenResult.theme_id)
+        .join(
+            latest_per_theme,
+            (ScreenResult.theme_id == latest_per_theme.c.theme_id)
+            & (ScreenResult.computed_at == latest_per_theme.c.max_computed_at),
+        )
+        .where(ScreenResult.company_id == company_id)
+        .order_by(Theme.slug)
+    )
+    return [(row.ScreenResult, row.Theme) for row in db.execute(stmt)]
 
 
 def is_company_active(db: Session, company_id: int) -> bool:

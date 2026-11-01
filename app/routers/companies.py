@@ -4,8 +4,10 @@ from sqlalchemy.orm import Session
 from app.clients.embeddings import EmbeddingProvider, get_embedding_provider
 from app.clients.llm import LlmClient, get_llm_client
 from app.clients.sec import SecFilingClient, get_sec_client
+from app.core.exceptions import CompanyNotFoundError
 from app.core.security import require_api_key
 from app.db.session import get_db
+from app.repositories import company_repo, screen_repo
 from app.schemas.brief import BriefItemOut, BriefResponse, BriefSectionOut, CitationOut
 from app.schemas.filing import (
     ChunkOut,
@@ -14,11 +16,38 @@ from app.schemas.filing import (
     IngestResponse,
     SearchResponse,
 )
+from app.schemas.screen import CompanyScoreResponse, CompanyThemeScoreOut
 from app.services import brief_service, filing_service, financials_service
 from app.services.config_loader import load_financial_metrics_config
 from app.services.financials_service import FinancialsResult
 
 router = APIRouter(prefix="/companies", tags=["companies"], dependencies=[Depends(require_api_key)])
+
+
+@router.get("/{ticker}/score")
+def get_company_score(ticker: str, db: Session = Depends(get_db)) -> CompanyScoreResponse:
+    """The company's latest screen result in each theme it was screened for:
+    score, active/rejected status, and the reasons. Does not run a screen.
+    """
+    company = company_repo.get_by_ticker(db, ticker)
+    if company is None:
+        raise CompanyNotFoundError(f"Unknown ticker '{ticker.upper()}' -- is it in the seed lists?")
+    rows = screen_repo.get_latest_for_company(db, company.id)
+    return CompanyScoreResponse(
+        ticker=company.ticker,
+        name=company.name,
+        themes=[
+            CompanyThemeScoreOut(
+                theme_slug=theme.slug,
+                theme=theme.name,
+                score=result.score,
+                status=result.status,
+                reasons=result.reasons,
+                computed_at=result.computed_at,
+            )
+            for result, theme in rows
+        ],
+    )
 
 
 @router.post("/{ticker}/filings/ingest")

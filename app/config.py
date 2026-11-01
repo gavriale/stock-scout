@@ -60,6 +60,26 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 1500
     llm_timeout_seconds: float = 60.0
 
+    # The agent (app/agent/) is a CLIENT of this API: it reaches the service
+    # over HTTP with its own key, like any other caller. It talks to the real
+    # Claude model through langchain-anthropic, using ANTHROPIC_API_KEY and
+    # LLM_MODEL above (AGENT_MODEL overrides the model for the agent only).
+    agent_api_base_url: str = "http://localhost:8000"
+    agent_api_key: str | None = None  # falls back to API_KEY
+    agent_model: str | None = None  # falls back to LLM_MODEL
+    agent_max_steps: int = 8  # model->tools round trips before the run is stopped
+    agent_model_max_tokens: int = 2048
+    agent_model_timeout_seconds: float = 60.0
+    agent_model_max_retries: int = 3  # the Anthropic SDK retries 429/5xx itself
+    # Tool calls: a screen or an ingest can take a while (market data, SEC,
+    # embedding), so the timeout is generous. Retries apply to failures that
+    # are safe to repeat (see app/agent/api_client.py).
+    agent_tool_timeout_seconds: float = 120.0
+    agent_tool_max_retries: int = 2
+    agent_retry_backoff_seconds: float = 1.0
+    agent_tool_max_output_chars: int = 12000  # tool output handed to the model is capped
+    agent_trace_dir: str | None = "logs/agent"  # one JSON-lines trace file per run; empty = off
+
     scoring_config_path: str = "config/scoring.yaml"
     brief_config_path: str = "config/brief.yaml"
     financial_metrics_config_path: str = "config/financial_metrics.yaml"
