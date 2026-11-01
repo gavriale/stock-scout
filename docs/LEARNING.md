@@ -390,9 +390,10 @@ narrative, XBRL for numbers.**
   mostly calendar 2025.
 - **Facts can lag a new filing** by hours or days; if they aren't there yet,
   every metric comes back missing rather than erroring.
-- Facts are cached per filing: re-running the POST does not call SEC again.
-  To refresh (for example after editing the tag list), delete that filing's
-  rows from `financial_fact` first.
+- Originally the facts were stored once per filing and the POST never called SEC again.
+  That changed with the quarterly figures: the POST now fetches each time and replaces
+  the stored figures, because a new 10-Q appears every quarter. Editing the tag list
+  therefore takes effect on the next POST, with no deleting by hand.
 
 ## Slice 4, step 2 — cited company briefs
 

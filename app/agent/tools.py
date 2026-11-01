@@ -206,7 +206,8 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
 
     @wrap("ingest_10k")
     async def ingest_10k(ticker: str) -> dict[str, Any]:
-        # Both calls are safe to repeat: the service stores each filing once.
+        # Both calls are safe to repeat: a filing is stored once, and the financials call
+        # replaces the stored figures with the current ones.
         filing = await api.post_json(f"/companies/{ticker}/filings/ingest", idempotent=True)
         summary: dict[str, Any] = {
             "ticker": filing.get("ticker"),

@@ -165,8 +165,10 @@ async def ingest_financials(
 ) -> FinancialsResponse:
     """Pull the structured (XBRL) numbers for the company's latest ingested
     10-K from SEC: cash, debt, equity, revenue, net income, operating cash
-    flow. Run the filing ingest first. Safe to repeat: stored facts are not
-    re-fetched. Metrics SEC has no matching tag for are listed as missing.
+    flow, and the same for the latest quarterly report (10-Q) filed after it. Run
+    the filing ingest first. Safe to repeat: it fetches again and replaces the stored
+    figures, which is how a newly filed quarter is picked up. Metrics SEC has no
+    matching tag for are listed as missing.
     """
     result = await financials_service.ingest_financials(db, sec_client, ticker)
     return _financials_response(result, result.already_ingested)
