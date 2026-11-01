@@ -410,8 +410,9 @@ How specific failures are handled:
 **Retrieval and briefs**
 - Chunks do not overlap. On the real LEU filing the default size (1,500) matched the best
   size tested, and overlap and the BGE query instruction gave no consistent gain (see
-  `docs/RAG.md`); this is one filing and 17 questions. The "changes vs. prior year"
-  section's explanatory passages are still weak (its numbers are not affected).
+  `docs/RAG.md`); this is one filing and 17 questions. The brief's search queries were
+  tuned on LEU and read against BWXT and SMR; the "changes vs. prior year" wording works on all
+  three but covers fewer kinds of answer on SMR, whose Item 7 is very short.
 - Similarity scores cannot tell a question the filing answers from one it does not
   (measured), so there is no score cutoff for "not found".
 - LLM-written briefs are stored and reused (see above); extractive briefs are

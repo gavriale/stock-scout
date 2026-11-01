@@ -212,11 +212,14 @@ verify it worked.
      `tune_retrieval.py` options.
    - Verify: the same table for BWXT.
 
-4. **Close the open gap.** The "changes vs. prior year" section still returns pension and tax
-   passages. Try three new wordings, and a top-k of 4, and measure them on LEU and BWXT. Decide
-   whether hybrid search (keyword plus vector, using Postgres full-text search) is worth building.
-   - Files: `config/brief.yaml`, `data/eval/real_leu_brief_queries.yaml`.
-   - Verify: a rank of 1 to 3 on both companies, or a written reason it is not achievable.
+4. **Stress the new wording.** The "changes vs. prior year" query was tuned on LEU and BWXT and
+   checked on SMR, where it covers fewer kinds of answer. Add a fourth company (write its answer
+   phrases from the filing's own text) to `data/eval/real_changes_section.yaml`, and see whether
+   the statement-style query still wins. If not, the harness already supports merging two queries
+   (`multi` in the same file); the next step after that would be hybrid search (keyword plus
+   vector, using Postgres full-text search).
+   - Files: `data/eval/real_changes_section.yaml`, optionally `config/brief.yaml`.
+   - Verify: a rank of 1 to 3 on all four companies, or a written reason it is not achievable.
 
 ## Slice 6 (the agent)
 

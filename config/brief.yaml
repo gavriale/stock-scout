@@ -50,7 +50,10 @@ sections:
   - id: changes_vs_prior_year
     title: Changes vs. prior year
     instruction: State what changed compared with the prior fiscal year, using only the sources.
-    query: compared to the prior year, increase or decrease
+    # Tuned on three real filings (docs/RAG.md): written the way a 10-K reports a change, with the
+    # numbers blanked out. The old wording returned pension and tax paragraphs. top_k is 4 because
+    # this section covers several kinds of change (revenue, profit, cash flow), not one.
+    query: increased million to million in the year ended compared to million in the prior year, primarily due to
     section_item: "7"
-    top_k: 2
+    top_k: 4
     yoy: true

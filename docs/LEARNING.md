@@ -737,3 +737,12 @@ The brief's passages were weak on a real 10-K, so the retrieval was tuned with e
 - **Most ideas did not help.** The query prefix, overlap and a larger chunk size were measured and not adopted. The change that mattered was the wording of three search queries, and one of them did not hold up on the second company, so it was left alone.
 - **A bias worry that turned out not to matter:** long answer phrases can be cut by a chunk boundary and unfairly penalise small chunks. They were shortened and the numbers did not change; the count of split answers stayed at zero.
 - **Scores are noisy at this size.** 17 questions means one question is 11 to 12 points.
+
+### Closing the last retrieval gap (changes vs. prior year)
+
+- `app/scripts/tune_section.py` and `data/eval/real_changes_section.yaml` test search-query wordings for one brief section across three real filings (LEU, BWXT, SMR), and also test **multi-query retrieval**: run two queries and merge the rankings with **reciprocal rank fusion**.
+- A new metric, **coverage**: how many *different* right answers appear in the top results. Rank alone would have picked a cash-flow-only query, which ranks first but covers one answer of three.
+- Adopted: a **statement-style query** (written the way the filing words a change, with the numbers blanked) and `top_k` 4. On the real LEU brief the passages went from pension paragraphs to the net income and operating cash flow explanations.
+- Merging two queries did not beat the best single query, so it was left out of the app.
+- Honest weakness: on SMR the new wording ranks the right passage first but covers fewer different answers than the old one in the top 4. Its Item 7 is only 24 chunks.
+- A **generalisation check**, again: the wording was chosen using two filings and read against a third; the third showed the weakness above, which is why it is written down.

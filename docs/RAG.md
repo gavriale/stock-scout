@@ -103,11 +103,41 @@ from employee-training text to the company overview and segment backlog; revenue
 went from tax and sensitivity analyses to the results-of-operations passage and the
 Technical Solutions revenue paragraph. Key risks and balance sheet were already fine.
 
-**Open gap.** The "changes vs. prior year" section still opens with pension passages. The
-numbers in that section come from XBRL, so it is complete; only the explanatory passages are
-weak. Next candidates: more wordings, a larger top-k, or hybrid search.
+**Open gap (since closed, see below).** The "changes vs. prior year" section opened with
+pension passages. Its numbers come from XBRL, so only the explanatory text was weak.
 
 **Caveats.** 17 questions on one filing, so one question moves a score by 11 to 12 points
 and small differences are noise. The query wordings have a second-company check by eye, not a
 labelled one. The chunk-size finding is for this filing's long, fact-dense paragraphs and may
 differ elsewhere.
+
+### Closing the last gap: "changes vs. prior year"
+
+Eight wordings and three merged pairs of queries (multi-query retrieval) were tested on three
+real filings: LEU, BWXT and SMR, whose Item 7 is only 24 chunks and phrases its comparisons as a
+heading plus "The decrease in Revenue was primarily due to...". Run it with
+`python -m app.scripts.tune_section`. Each is scored by the rank of the first right passage and by
+**coverage**: how many different right answers (revenue, profit, cash flow) are in the top
+results. Coverage matters because a query about cash flow alone ranks a cash-flow passage first
+but covers one answer out of three.
+
+| Wording | Rank of first right passage (LEU / BWXT / SMR) | Coverage in the top 2, summed over the 3 companies |
+|---|---|---|
+| old wording | 17 / 6 / 2 | 1 of 9 |
+| cash flow only | 1 / 1 / 1 | 4 of 9 |
+| **statement style** | **1 / 2 / 1** | **5 of 9** |
+| statement style + cash, merged | 1 / 1 / 1 | 5 of 9 |
+
+**Adopted:** the statement-style wording (`increased million to million in the year ended compared
+to million in the prior year, primarily due to`) as a single query, and `top_k` 4 for this
+section. The merged pair did no better, so multi-query retrieval stays in the harness and out of
+the app.
+
+**Result on the real LEU brief:** the passages went from pension paragraphs to "Net income was
+$77.8 million and $73.2 million... an increase of $4.6 million (or 6%)" and "net cash provided by
+operating activities was $51.0 million. The net increase was primarily attributable to...".
+
+**Weakness, stated plainly:** on SMR the right passage still ranks first, but in the top 4 the
+new wording covers 1 of 3 different answers where the old wording covered 3 of 3. SMR's Item 7 is
+so short that almost any query lands near the answers, so this is a smaller worry than the large
+gains on the other two. Three companies are still few.

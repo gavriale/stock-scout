@@ -1,0 +1,55 @@
+# Eval for ONE brief section, "changes vs. prior year", across several real 10-Ks.
+# Used by `python -m app.scripts.tune_section` (needs the filings; see fetch_filing_html).
+#
+# The section should surface the passages where the company explains how its results
+# changed from the prior year: revenue, operating income, net income, cash flow.
+# `good_if_any` are phrases copied from each company's own Item 7. A search "succeeds" if
+# a chunk containing any of them is among the section's top results.
+#
+# Wordings must work for ANY company's 10-K, so they use generic 10-K phrasing and never
+# name anything specific to one company.
+version: "v1"
+section: changes_vs_prior_year
+item: "7"
+
+companies:
+  leu:
+    html: data/eval/real/leu_10k.html
+    good_if_any:
+      - Net income was $77.8 million and $73.2 million
+      - operating activities was $51.0 million
+      - Gross profit for the Technical Solutions segment was $6.0 million
+  bwxt:
+    html: data/eval/real/bwxt_10k.html
+    good_if_any:
+      - Consolidated operating income increased
+      - operating activities increased by $71.4 million
+      - Consolidated revenues increased 18.3%
+  # A loss-making company whose results are written as a heading plus "The decrease in X was
+  # primarily due to ...", not "increased $X to $Y compared to ...": a second phrasing style.
+  smr:
+    html: data/eval/real/smr_10k.html
+    good_if_any:
+      - Comparison of the Years Ended December 31, 2025 and 2024
+      - The decrease in Revenue was primarily due to
+      - primary sources and uses of cash
+
+# Single-query candidates. `current` is read from config/brief.yaml.
+variants:
+  profit_style: Net income, gross profit and cash provided by operating activities for the year compared with the prior year
+  operating_style: Operating income increased or decreased compared to the prior year, primarily driven by changes in revenues and costs
+  cash_style: Net cash provided by operating activities increased or decreased compared to the prior year, primarily attributable to
+  results_header: Results of operations. Consolidated results for the year compared with the prior year
+  combined_style: Revenues, operating income, net income and cash provided by operating activities increased or decreased compared to the prior year
+  question_style: What changed in revenue, profit and cash flow compared with last year, and why?
+  statement_style: increased million to million in the year ended compared to million in the prior year, primarily due to
+  comparison_style: Comparison of the years ended. The increase or decrease in revenue, operating income and net income compared to the prior year was primarily due to
+
+# Multi-query candidates: run each query, then merge the rankings (reciprocal rank fusion).
+multi:
+  operating_plus_cash: [operating_style, cash_style]
+  combined_plus_cash: [combined_style, cash_style]
+  results_plus_operating: [results_header, operating_style]
+  statement_plus_comparison: [statement_style, comparison_style]
+  statement_plus_current: [statement_style, current]
+  statement_plus_cash: [statement_style, cash_style]
