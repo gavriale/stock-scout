@@ -376,3 +376,16 @@ def test_deleting_a_filing_deletes_its_stored_briefs(active_tickers: list[str]) 
     finally:
         db.close()
     assert remaining == 0
+
+
+def test_every_brief_says_how_current_its_numbers_are(active_tickers: list[str]) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+
+    with_figures = brief_with(ticker)["data_notice"]
+    ingest(ticker, financials=False)
+    without_figures = brief_with(ticker)["data_notice"]
+
+    assert "fiscal year ended 2025-12-31" in with_figures
+    assert "Quarterly reports filed after it are not included" in with_figures
+    assert "No financial figures are stored" in without_figures

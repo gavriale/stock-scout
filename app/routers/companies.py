@@ -185,6 +185,7 @@ async def generate_brief(
         filing_date=result.filing.filing_date,
         generator=result.generator,
         disclaimer=result.disclaimer,
+        data_notice=result.data_notice,
         cached=result.cached,
         generated_at=result.generated_at,
         input_tokens=result.input_tokens,

@@ -232,6 +232,10 @@ it depends on changes: the stored financial figures, `config/brief.yaml`, the pr
 the model. `?refresh=true` forces a rewrite. The extractive mode is free and is never
 stored.
 
+Every brief also carries a `data_notice`: one sentence saying which reports its numbers
+come from and how old they are (for example, annual figures for the fiscal year ended
+2025-12-31, from the 10-K filed 2026-02-11). The agent passes it on to the user.
+
 **The agent.** The easiest way is Swagger UI at <http://localhost:8000/docs>: click
 **Authorize**, enter the API key once, then try `POST /agent/ask`. Or from a terminal
 (the API running and `.env` holding `ANTHROPIC_API_KEY`, a paid API key):

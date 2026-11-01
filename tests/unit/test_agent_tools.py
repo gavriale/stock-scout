@@ -88,6 +88,12 @@ def test_compact_brief_marks_every_cut() -> None:
     assert compact_brief(body)["disclaimer"] == "Research lead only."
 
 
+def test_compact_brief_passes_on_how_current_the_numbers_are() -> None:
+    body = {"sections": [], "data_notice": "Figures are annual, for the year ended 2025-12-31."}
+
+    assert compact_brief(body)["data_notice"] == body["data_notice"]
+
+
 def test_compact_brief_tells_the_model_when_the_brief_was_stored() -> None:
     body = {"sections": [], "cached": True, "generated_at": "2026-11-01T12:00:00Z"}
 

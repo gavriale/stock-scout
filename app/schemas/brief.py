@@ -40,6 +40,8 @@ class BriefResponse(BaseModel):
     filing_date: date
     generator: str  # "extractive" (no LLM) or the model that wrote the text
     disclaimer: str
+    # Which reports the numbers come from and how old they are, in one sentence.
+    data_notice: str
     sections: list[BriefSectionOut]
     # LLM-written briefs are stored. cached=True means this one was served from storage
     # and no model was called now; the token counts are what writing it originally cost.

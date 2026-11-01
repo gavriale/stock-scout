@@ -12,7 +12,7 @@ from app.models.company import Company
 from app.models.filing import Filing
 from app.models.financial_fact import FinancialFact
 from app.repositories import brief_repo, fact_repo, filing_repo
-from app.services import brief_cache, brief_llm, brief_sources, filing_service
+from app.services import brief_cache, brief_llm, brief_sources, data_notice, filing_service
 from app.services.brief_sources import Citation, Source
 from app.services.config_loader import load_brief_config, load_financial_metrics_config
 from app.services.config_models import BriefSectionConfig
@@ -46,6 +46,7 @@ class BriefResult:
     generator: str  # "extractive" or the LLM client's name
     disclaimer: str
     sections: list[BriefSection]
+    data_notice: str = ""  # how current the numbers are (services/data_notice.py)
     cached: bool = False  # True = served from storage, no model was called
     generated_at: datetime | None = None  # when a stored brief was written (None = not stored)
 
@@ -154,6 +155,7 @@ async def generate_brief(
     config = load_brief_config()
     generator = "extractive" if llm is None else llm.name
     cache_key = brief_cache.brief_cache_key(config, facts, brief_llm.SYSTEM_PROMPT)
+    notice = data_notice.build_data_notice(filing, facts)
 
     if llm is not None and not refresh:
         stored = await run_in_threadpool(brief_repo.get, db, filing.id, generator, cache_key)
@@ -163,6 +165,7 @@ async def generate_brief(
                 filing=filing,
                 generator=generator,
                 disclaimer=stored.disclaimer,
+                data_notice=notice,
                 sections=_SECTIONS_JSON.validate_python(stored.sections),
                 cached=True,
                 generated_at=stored.created_at,
@@ -175,6 +178,7 @@ async def generate_brief(
         filing=filing,
         generator=generator,
         disclaimer=config.disclaimer,
+        data_notice=notice,
         sections=sections,
     )
     if llm is not None:
