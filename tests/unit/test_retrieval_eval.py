@@ -149,3 +149,68 @@ def test_chance_baseline_is_k_over_chunk_count() -> None:
 
     assert summary.chance_hit_rate(1) == 1 / 3
     assert summary.chance_hit_rate(5) == 1.0
+
+
+# --- extensions used for tuning on a real filing -----------------------------------
+
+
+def test_any_one_of_several_phrases_counts_as_a_right_answer() -> None:
+    q = EvalQuestion(
+        question="q", must_contain_any=["nothing like this", "cherries"], expected_item="7"
+    )
+
+    summary = evaluate(CHUNKS, [q], stub({"q": [0.6, 0.8]}))
+
+    assert summary.results[0].rank == 1  # C ("gamma cherries") is closest and contains one of them
+
+
+def test_a_question_with_neither_phrase_form_is_not_scored_as_answerable_text() -> None:
+    q = EvalQuestion(question="q", must_contain=None, must_contain_any=[])
+
+    assert q.phrases() == []
+
+
+def test_results_can_be_split_into_tune_and_holdout() -> None:
+    questions = [
+        EvalQuestion(question="q1", must_contain="apples", split="tune"),
+        EvalQuestion(question="q2", must_contain="bananas", split="holdout"),
+    ]
+    summary = evaluate(CHUNKS, questions, stub({"q1": [1.0, 0.0], "q2": [1.0, 0.0]}))
+
+    assert summary.where("tune").hit_rate(1) == 1.0  # q1 finds apples first
+    assert summary.where("holdout").hit_rate(1) == 0.0  # q2 does not find bananas first
+    assert len(summary.where("all").results) == 2
+
+
+def test_a_query_prefix_changes_the_question_but_never_the_chunks() -> None:
+    q = EvalQuestion(question="q", must_contain="bananas")
+    # Without the prefix "q" sits on A (apples); with it, on B (bananas).
+    embedder = stub({"q": [1.0, 0.0], "PREFIX q": [0.0, 1.0]})
+
+    plain = evaluate(CHUNKS, [q], embedder)
+    prefixed = evaluate(CHUNKS, [q], embedder, query_prefix="PREFIX ")
+
+    assert plain.results[0].rank == 3
+    assert prefixed.results[0].rank == 1
+
+
+def test_answers_cut_in_two_by_a_chunk_boundary_are_counted() -> None:
+    cut = EvalQuestion(question="q", must_contain="apples and bananas")  # spans two chunks
+    fine = EvalQuestion(question="q", must_contain="apples")
+
+    summary = evaluate(CHUNKS, [cut, fine], stub({"q": [1.0, 0.0]}))
+
+    assert summary.split_answers() == 1
+
+
+def test_experimental_overlap_repeats_the_end_of_the_previous_chunk_within_the_size_limit() -> None:
+    sentence = "word " * 120  # one long section of short words
+    html = f"<p>Item 1. Business</p><p>{sentence}</p><p>Item 1A. Risk Factors</p><p>x</p>"
+
+    plain = build_chunks(html, 200)
+    overlapped = build_chunks(html, 200, overlap=60)
+
+    assert len(overlapped) >= len(plain) > 1
+    assert all(len(c.text) <= 200 for c in overlapped)
+    first, second = overlapped[0].text, overlapped[1].text
+    assert second.split("\n")[0] in first  # the opening of chunk 2 is the tail of chunk 1

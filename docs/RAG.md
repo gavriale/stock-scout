@@ -55,6 +55,9 @@ small chunk sizes look better than they would on a real filing. The default
 proof it is wrong. Change one thing at a time, and keep some questions out of
 tuning.
 
+That test has since been run on a real filing; see "Tuning on a real filing" below. In
+short, the synthetic result did not carry over: 1,500 characters was as good as any size.
+
 ## Known failure modes and where they are handled
 
 See chapter 6 of the guide page. In short: numbers come from XBRL not text;
@@ -70,3 +73,41 @@ search, and there is one thing to deploy. At about 600,000 chunks for the whole
 Russell 2000 (2,000 companies at roughly 300 chunks each) the vectors are under
 1 GB. We would revisit with tens of millions of vectors, strict latency targets
 under heavy traffic, or a need for managed hybrid search.
+
+## Tuning on a real filing (LEU)
+
+Centrus Energy's real FY2025 10-K (232 chunks at the default size), 17 questions whose
+answers are phrases copied from the filing (9 `tune`, 8 `holdout`), searched inside the
+question's Item, as the brief does. Run it yourself with
+`python -m app.scripts.fetch_filing_html LEU --cik 0001065059` then
+`python -m app.scripts.tune_retrieval`. No tokens are spent.
+
+| Experiment | Result | Decision |
+|---|---|---|
+| Chunk size 400 / 800 / 1500 / 3000 (hit@3, tune / holdout) | 0.44 / 0.88, 0.56 / 0.62, **0.78 / 0.75**, 0.78 / 0.88 | Keep 1,500. It sits on a plateau with 3,000. Small chunks were worse, the opposite of the synthetic result. |
+| Search only the question's Item (1,500) | tune 0.78 vs 0.67; holdout 0.75 vs 0.88 | Inconclusive (one holdout question is 12 points). Kept; it is the design. |
+| BGE query instruction | 800: tune up (hit@3 0.56 to 0.78), holdout flat; 1,500: tune hit@1 0.44 to 0.33 | Not adopted: no consistent gain. |
+| Overlap (experiment only) | 400: helps (tune hit@1 0.22 to 0.44) but still below plain 1,500; 1,500: hurts (hit@1 0.44 to 0.22-0.33) | Not adopted. |
+| Top-k at 1,500 (tune / holdout hit@k) | k=1 0.44 / 0.62, k=2 0.78 / 0.75, k=4 0.78 / 0.88, k=6 0.89 / 0.88 | Unchanged. k=4 is the cheap lever if recall is needed. |
+| Query wording (rank of the first right passage, 1,500) | business summary 7 to 1; revenue drivers 7 to 1; changes vs. prior year 17 to 1 | Adopted for the first two (see below). |
+
+**Query wording.** Each brief section's search query was tested against alternatives written
+in generic 10-K style. Because the variants were chosen and scored on the same passages,
+they were then read on a second company's 10-K (BWXT, 167 chunks) as a check. Business
+summary and revenue drivers carried over (BWXT's segment descriptions and "Consolidated
+revenues increased 18.3%" now come back). Changes vs. prior year did not clearly carry
+over (one good passage, one accounting-policy paragraph), so it was left unchanged.
+
+**Effect on the stored LEU brief** (extractive mode, top passages): business summary went
+from employee-training text to the company overview and segment backlog; revenue drivers
+went from tax and sensitivity analyses to the results-of-operations passage and the
+Technical Solutions revenue paragraph. Key risks and balance sheet were already fine.
+
+**Open gap.** The "changes vs. prior year" section still opens with pension passages. The
+numbers in that section come from XBRL, so it is complete; only the explanatory passages are
+weak. Next candidates: more wordings, a larger top-k, or hybrid search.
+
+**Caveats.** 17 questions on one filing, so one question moves a score by 11 to 12 points
+and small differences are noise. The query wordings have a second-company check by eye, not a
+labelled one. The chunk-size finding is for this filing's long, fact-dense paragraphs and may
+differ elsewhere.

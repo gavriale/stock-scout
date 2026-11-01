@@ -27,7 +27,17 @@ class EvalQuestion(BaseModel):
     answerable: bool = True
     expected_item: str | None = None  # the 10-K Item the answer lives in
     must_contain: str | None = None  # text that must appear in a correct chunk
+    # For a question that several different passages answer: any one of these will do.
+    must_contain_any: list[str] = []
+    # "tune" questions are used to choose settings; "holdout" ones are only used to check
+    # that the choice carries over to wording it was not fitted to. "all" = no split.
+    split: str = "all"
     note: str = ""
+
+    def phrases(self) -> list[str]:
+        """The lower-cased text a correct chunk may contain (empty = unanswerable)."""
+        found = [self.must_contain] if self.must_contain else self.must_contain_any
+        return [p.lower() for p in found]
 
 
 class EvalQuestionSet(BaseModel):
@@ -80,20 +90,41 @@ class EvalSummary:
         rows = self._answerable()
         return sum(1 / r.rank for r in rows if r.rank) / len(rows) if rows else 0.0
 
+    def where(self, split: str) -> "EvalSummary":
+        """Only the questions in one split ("tune" or "holdout"); "all" keeps everything."""
+        rows = [r for r in self.results if split == "all" or r.question.split == split]
+        return EvalSummary(chunk_count=self.chunk_count, results=rows)
+
+    def split_answers(self) -> int:
+        """Questions whose answer text is in NO chunk because a chunk boundary cut it in two.
+        Part of what small chunks cost; reported so it is visible, not hidden in a miss."""
+        return sum(1 for r in self._answerable() if not r.answer_in_corpus)
+
     def mean_top_similarity(self, answerable: bool) -> float:
         rows = [r for r in self.results if r.question.answerable == answerable]
         return sum(r.top_similarity for r in rows) / len(rows) if rows else 0.0
 
 
-def build_chunks(html: str, max_chars: int) -> list[EvalChunk]:
+def build_chunks(html: str, max_chars: int, overlap: int = 0) -> list[EvalChunk]:
     """The app's real ingestion steps (html_to_text -> split_sections ->
-    chunk_text), minus the database."""
+    chunk_text), minus the database.
+
+    `overlap` is an EXPERIMENT, not an app feature: each chunk after the first
+    starts with the tail of the one before it, so a sentence cut at a boundary
+    appears whole in one of them. It lives here so the idea can be measured
+    before anyone changes the production chunker.
+    """
     parsed = split_sections(html_to_text(html))
-    return [
-        EvalChunk(item=section.item, text=piece)
-        for section in parsed.sections
-        for piece in chunk_text(section.text, max_chars)
-    ]
+    chunks: list[EvalChunk] = []
+    for section in parsed.sections:
+        pieces = chunk_text(section.text, max_chars - overlap - 1 if overlap else max_chars)
+        for index, piece in enumerate(pieces):
+            if overlap and index > 0:
+                tail = pieces[index - 1][-overlap:]
+                tail = tail.split(" ", 1)[1] if " " in tail else tail  # start on a word boundary
+                piece = f"{tail}\n{piece}"
+            chunks.append(EvalChunk(item=section.item, text=piece))
+    return chunks
 
 
 def _dot(a: list[float], b: list[float]) -> float:
@@ -105,6 +136,7 @@ def evaluate(
     questions: list[EvalQuestion],
     embedder: EmbeddingProvider,
     restrict_to_section: bool = False,
+    query_prefix: str = "",
 ) -> EvalSummary:
     """Rank every chunk for every question and record where the right one lands.
 
@@ -112,12 +144,16 @@ def evaluate(
     `expected_item`, which is what the brief does (each section searches one
     Item). It shows how much a filter helps, but note it cheats a little: in
     real use you must know which Item to search.
+
+    `query_prefix` is put in front of each question before it is embedded (never
+    in front of the chunks). It tests the instruction text some embedding models
+    recommend for short search queries.
     """
     chunk_vectors = embedder.embed([c.text for c in chunks])
     summary = EvalSummary(chunk_count=len(chunks))
 
     for q in questions:
-        query_vector = embedder.embed([q.question])[0]
+        query_vector = embedder.embed([query_prefix + q.question])[0]
         scored = [
             (_dot(query_vector, vector), chunk)
             for vector, chunk in zip(chunk_vectors, chunks, strict=True)
@@ -125,14 +161,13 @@ def evaluate(
         ]
         scored.sort(key=lambda pair: pair[0], reverse=True)
 
-        phrase = q.must_contain.lower() if q.must_contain else None
+        phrases = q.phrases()
         rank = None
-        if phrase:
-            for position, (_, chunk) in enumerate(scored, start=1):
-                if phrase in chunk.text.lower():
-                    rank = position
-                    break
-        answer_in_corpus = phrase is None or any(phrase in c.text.lower() for c in chunks)
+        for position, (_, chunk) in enumerate(scored, start=1):
+            if phrases and any(p in chunk.text.lower() for p in phrases):
+                rank = position
+                break
+        answer_in_corpus = not phrases or any(p in c.text.lower() for p in phrases for c in chunks)
         summary.results.append(
             QuestionResult(
                 question=q,

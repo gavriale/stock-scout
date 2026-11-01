@@ -704,3 +704,36 @@ A brief built only from a 10-K describes the company as of its last fiscal year 
 - **A new quarter is noticed only when the financials ingest is run again.** Nothing checks on a schedule.
 - **There is no standalone Q4.** A fiscal year's fourth quarter is not a 10-Q; trailing twelve months covers it implicitly.
 - **Two mutations were tried:** letting trailing twelve months ignore whether the periods join up, and picking the shortest period instead of the longest. Each made the matching test fail.
+
+## Retrieval tuning on a real filing (added after Slice 7)
+
+The brief's passages were weak on a real 10-K, so the retrieval was tuned with evals instead of by feel.
+
+### What was added
+
+- `data/eval/real_leu_questions.yaml`: 17 questions about LEU's real 10-K, each with an answer phrase copied from the filing, split into 9 `tune` and 8 `holdout`.
+- `data/eval/real_leu_brief_queries.yaml`: for each brief section, the passages that belong in it and alternative wordings of its search query.
+- `app/scripts/tune_retrieval.py`: the eval harness for five ablations (chunk size, query prefix, overlap, top-k, query wording). `app/scripts/fetch_filing_html.py` downloads the filing (git-ignored).
+- The harness gained multi-phrase answers, the tune/holdout split, a query prefix option, and a count of answers cut in two by a chunk boundary.
+- `config/brief.yaml`: the business-summary and revenue-drivers queries were rewritten.
+
+### Reading order
+
+1. "Tuning on a real filing" in `docs/RAG.md`.
+2. `app/scripts/tune_retrieval.py`, then the two YAML files it reads.
+3. `app/services/retrieval_eval.py` (`evaluate`, `EvalSummary.where`).
+
+### Concepts introduced
+
+- **Evals**: a scored test of AI behaviour. An **eval set** holds the cases; the **eval harness** runs them and applies **metrics** (hit rate @k, MRR). All of these have entries in the guide's Jargon tab.
+- **Tune / holdout split**: choose settings on one group of questions and check them on the other, so a gain is not just overfitting to the questions you tuned on.
+- **Ablation**: change one factor at a time and compare. Five were run; four changed nothing worth keeping.
+- **Ground truth from the document itself**: the answer phrases come from the filing's text, and the runner refuses to start if any phrase is missing from it.
+- **Generalisation check**: query wordings were chosen and scored on the same passages, so they were then read against a second company's filing before being adopted.
+
+### Things worth knowing
+
+- **A synthetic result can mislead.** On the synthetic filing smaller chunks won and 1,500 was worst. On the real filing 1,500 was as good as any size and 400 was worst. The synthetic document had short, tidy paragraphs; real ones are long and dense.
+- **Most ideas did not help.** The query prefix, overlap and a larger chunk size were measured and not adopted. The change that mattered was the wording of three search queries, and one of them did not hold up on the second company, so it was left alone.
+- **A bias worry that turned out not to matter:** long answer phrases can be cut by a chunk boundary and unfairly penalise small chunks. They were shortened and the numbers did not change; the count of split answers stayed at zero.
+- **Scores are noisy at this size.** 17 questions means one question is 11 to 12 points.

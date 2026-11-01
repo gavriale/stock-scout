@@ -16,14 +16,18 @@ sections:
   - id: business_summary
     title: Business summary
     instruction: Summarize what the company does, its products or services, and who its customers are.
-    query: what the company does, its products and services, customers and markets
+    # Tuned on a real filing (docs/RAG.md): phrased as a question it finds the company overview
+    # and the segment descriptions; the earlier keyword-style wording returned boilerplate.
+    query: What does this company do, what are its segments, and who are its customers?
     section_item: "1"
     top_k: 3
 
   - id: revenue_drivers
     title: Revenue drivers
     instruction: Explain what drove revenue in the latest fiscal year, using only what the sources state.
-    query: what drove revenue growth, customers, pricing and volume
+    # Tuned on a real filing (docs/RAG.md): written the way a 10-K's own results paragraph reads,
+    # because passages are matched by similarity to how they are worded.
+    query: Revenue from the segment was million for the year ended compared with the prior year, an increase or decrease of percent
     section_item: "7"
     top_k: 3
     facts: [revenue]

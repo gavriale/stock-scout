@@ -192,34 +192,31 @@ verify it worked.
 ## RAG evaluation
 
 1. **Run the sweep and write down what surprised you.** Run
-   `python -m app.scripts.eval_retrieval --provider local --chunk-sizes 400 800 1500 3000 --verbose`
-   and the same with `--restrict`. Pick one question that fails at 1500 and
-   explain, from the chunk text, why it fails.
+   `python -m app.scripts.tune_retrieval` (after fetching the filing, see the file's docstring).
+   Pick one question that fails in the top 3 at 1,500 characters, and explain from the chunk
+   text why it fails.
    - Files: none to edit.
-   - Verify: you can say which Item the wrong top chunk came from and why it
-     looked similar.
+   - Verify: you can say which passage ranked above the right one and why it looked similar.
 
-2. **Measure overlap.** Add overlap to `chunk_text` (Slice 3, exercise 2), pass
-   it into `build_chunks`, and compare hit@1 and MRR before and after at 400 and
-   800 characters.
-   - Files: `app/services/chunker.py`, `app/services/retrieval_eval.py`,
-     `app/scripts/eval_retrieval.py`.
-   - Verify: a table of before and after, plus a unit test for the overlap.
+2. **Build overlap into the real chunker.** The experiment (inside `build_chunks`) found no
+   gain at 1,500, so this is now a check on the code rather than a feature: implement overlap in
+   `chunk_text`, with the size from config, and confirm that `tune_retrieval` gives the same
+   numbers as the experiment did.
+   - Files: `app/services/chunker.py`, `app/config.py`, `tests/unit/test_chunker.py`.
+   - Verify: no chunk exceeds the limit, and the results match the experiment's.
 
-3. **Evaluate on a real filing.** Add `--html` and `--questions` options to the
-   script, save one real 10-K's HTML locally, and write 10 questions about it
-   with the phrase that proves each answer. Compare against the synthetic
-   results.
-   - Files: `app/scripts/eval_retrieval.py`, a new questions file (keep real
-     filings out of git).
-   - Verify: the same table for the real filing. Does 1500 still look worst?
+3. **Repeat the eval on a second company.** BWXT's real 10-K is already downloadable with
+   `fetch_filing_html`. Write 10 questions for it (answer phrases copied from the filing), run the
+   same ablations, and see whether the conclusions hold: 1,500 characters, no prefix, no overlap.
+   - Files: a new questions file beside `real_leu_questions.yaml`; make the paths in
+     `tune_retrieval.py` options.
+   - Verify: the same table for BWXT.
 
-4. **Try a query prefix.** The BGE model card describes an optional instruction
-   to put in front of short queries. Read it, add it as an option when embedding
-   questions (not chunks), and measure whether it helps.
-   - Files: `app/clients/embeddings/sentence_transformer.py`, the eval script.
-   - Verify: hit@1 and MRR with and without it, on both the synthetic and the
-     real filing.
+4. **Close the open gap.** The "changes vs. prior year" section still returns pension and tax
+   passages. Try three new wordings, and a top-k of 4, and measure them on LEU and BWXT. Decide
+   whether hybrid search (keyword plus vector, using Postgres full-text search) is worth building.
+   - Files: `config/brief.yaml`, `data/eval/real_leu_brief_queries.yaml`.
+   - Verify: a rank of 1 to 3 on both companies, or a written reason it is not achievable.
 
 ## Slice 6 (the agent)
 

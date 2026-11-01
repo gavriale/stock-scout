@@ -408,9 +408,10 @@ How specific failures are handled:
   lose a section; it is reported, not hidden.
 
 **Retrieval and briefs**
-- Chunks do not overlap. The default chunk size (1500) scored lowest on the
-  synthetic evaluation, but the evaluation uses a short, tidy, synthetic filing, so
-  nothing is changed until it is repeated on a real one.
+- Chunks do not overlap. On the real LEU filing the default size (1,500) matched the best
+  size tested, and overlap and the BGE query instruction gave no consistent gain (see
+  `docs/RAG.md`); this is one filing and 17 questions. The "changes vs. prior year"
+  section's explanatory passages are still weak (its numbers are not affected).
 - Similarity scores cannot tell a question the filing answers from one it does not
   (measured), so there is no score cutoff for "not found".
 - LLM-written briefs are stored and reused (see above); extractive briefs are

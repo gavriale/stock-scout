@@ -12,3 +12,5 @@ htmlcov/
 .vscode/
 .idea/
 logs/
+# Real filings used for retrieval evaluation (re-downloadable; see app/scripts/fetch_filing_html.py)
+data/eval/real/
