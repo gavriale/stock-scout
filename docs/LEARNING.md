@@ -628,3 +628,40 @@ answerable question from an unanswerable one, so there is no score cutoff for
   and is the subject of your Slice 0 exercises, so it was left alone.
 - **"37 seeded names"** comes from counting the seed files (8 + 6 + 5 + 6 + 6 + 6).
   If you add a theme, update the README; no test checks that number.
+
+## Brief cache (added after Slice 7)
+
+An LLM-written brief costs five model calls. Rewriting an identical one on every request was wasted money, and nothing showed what a brief cost. This adds storage and cost reporting.
+
+### What was added
+
+- A `brief` table (migration `0005`): the sections as JSON, the model that wrote them, a hash of everything they depend on, and the tokens it cost. Deleted with its filing (`ON DELETE CASCADE`).
+- `POST /companies/{ticker}/brief` now returns a stored brief when there is one (`cached: true`, no model call). `?refresh=true` rewrites it. Extractive briefs are free and are never stored.
+- `input_tokens` and `output_tokens` on every brief response; a stored brief keeps showing what writing it originally cost.
+- `LlmClient.complete` now returns an `LlmResult` (text plus token counts), and the Claude client reads the `usage` block.
+- `app/services/brief_cache.py`: the cache key. `app/repositories/brief_repo.py`: storage.
+
+### Reading order
+
+1. `app/services/brief_cache.py`: what a brief depends on, and why each part is in the key.
+2. `app/services/brief_service.py`: `generate_brief` (lookup, generate, store) and `_store`.
+3. `app/models/brief.py` and `alembic/versions/0005_create_brief_table.py`.
+4. `tests/unit/test_brief_cache.py`, then the "storing LLM-written briefs" tests at the end of `tests/integration/test_brief_endpoint.py`.
+
+### Concepts introduced
+
+- **Cache keys are about correctness, not speed.** The hard part is not storing a result; it is knowing when it is stale. The key is built from everything the output depends on: the filing, the model, the stored figures, the brief config and the prompt. Change any of them and the old row simply stops matching. No expiry timer is needed, and none is used.
+- **Hashing canonical JSON** (`json.dumps(..., sort_keys=True)` then `sha256`): the same content always gives the same key, whatever order a dict or list arrived in.
+- **A manual version in the key** (`BRIEF_LOGIC_VERSION`): some changes, like how sources are built in code, cannot be hashed. A constant you bump covers them. Forgetting means stale briefs, so it is documented where it lives.
+- **`pydantic.TypeAdapter` on plain dataclasses**: converts our dataclasses to JSON and back, nested ones and dates included, with no hand-written `to_dict`. The closest Java/C# equivalent is a JSON serializer configured for your record types.
+- **`JSONB` columns**: Postgres stores the sections as queryable JSON, so a cache hit needs no joins and no reconstruction.
+- **`expire_on_commit`**: after `db.commit()` SQLAlchemy marks loaded objects stale, and the next attribute read queries the database. `_store` reloads the two objects the route still reads, in the worker thread, so the event loop never makes a surprise query.
+
+### Things worth knowing
+
+- **Tests for a cache must prove it can fail.** Two mutations were tried: disabling the lookup, and making the key ignore the figures. Each made the relevant tests fail, and restoring the code made them pass.
+- **A cached brief is not time-limited.** If the model improves, nothing refreshes it. Use `refresh=true`.
+- **A failed generation stores nothing**, so the next request really generates.
+- **Tokens spent on rejected claims are still counted**, since the provider bills for them.
+- **The integration tests share your dev database** and delete the filings they create, which wiped the LEU filing you had ingested. The README now warns about it; a separate test database is on the ideas list.
+- **The first measurement corrected an estimate:** one brief used about 2,600 input and 1,600 output tokens, well below the 7,000 input I had guessed. Measure before you budget.

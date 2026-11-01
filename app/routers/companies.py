@@ -158,6 +158,9 @@ async def ingest_financials(
 async def generate_brief(
     ticker: str,
     db: Session = Depends(get_db),
+    refresh: bool = Query(
+        False, description="Write a new brief with the model instead of using the stored one."
+    ),
     embedder: EmbeddingProvider = Depends(get_embedding_provider),
     llm: LlmClient | None = Depends(get_llm_client),
 ) -> BriefResponse:
@@ -169,14 +172,23 @@ async def generate_brief(
     POST (not GET) because with an LLM provider this costs a model call.
     `async def` because that call is outbound HTTP. With the default
     BRIEF_PROVIDER=extractive no LLM is involved at all.
+
+    An LLM-written brief is stored, so asking again for the same company returns
+    it for free (`cached: true`). It is rewritten automatically when the stored
+    figures, the brief config or the prompt change, or on `refresh=true`. The
+    token counts show what writing it cost.
     """
-    result = await brief_service.generate_brief(db, embedder, llm, ticker)
+    result = await brief_service.generate_brief(db, embedder, llm, ticker, refresh)
     return BriefResponse(
         ticker=result.company.ticker,
         accession_number=result.filing.accession_number,
         filing_date=result.filing.filing_date,
         generator=result.generator,
         disclaimer=result.disclaimer,
+        cached=result.cached,
+        generated_at=result.generated_at,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
         sections=[
             BriefSectionOut(
                 id=s.id,

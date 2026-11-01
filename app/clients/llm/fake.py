@@ -2,7 +2,7 @@ import re
 from collections.abc import Callable
 from json import dumps
 
-from app.clients.llm.base import LlmClient
+from app.clients.llm.base import LlmClient, LlmResult
 
 Responder = Callable[[str, str], str]
 
@@ -26,10 +26,21 @@ class FakeLlmClient(LlmClient):
 
     name = "fake"
 
-    def __init__(self, responder: Responder | None = None) -> None:
+    def __init__(
+        self,
+        responder: Responder | None = None,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+    ) -> None:
         self._responder = responder or _cite_first_source
+        self._input_tokens = input_tokens  # reported for every call, to test cost accounting
+        self._output_tokens = output_tokens
         self.calls: list[tuple[str, str]] = []  # (system, user) per call, for assertions
 
-    async def complete(self, system: str, user: str) -> str:
+    async def complete(self, system: str, user: str) -> LlmResult:
         self.calls.append((system, user))
-        return self._responder(system, user)
+        return LlmResult(
+            text=self._responder(system, user),
+            input_tokens=self._input_tokens,
+            output_tokens=self._output_tokens,
+        )

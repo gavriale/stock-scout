@@ -96,6 +96,7 @@ erDiagram
   company ||--o{ filing : "files"
   filing ||--o{ filing_chunk : "split into"
   filing ||--o{ financial_fact : "reports"
+  filing ||--o{ brief : "written from"
 
   company {
     int id
@@ -146,6 +147,14 @@ erDiagram
     date period_end
     decimal value
   }
+  brief {
+    int filing_id
+    string generator
+    string config_hash
+    json sections
+    int input_tokens
+    int output_tokens
+  }
 ```
 
 ## Quickstart
@@ -192,7 +201,7 @@ Every endpoint except `/health` needs the header `X-API-Key` (default
 | `GET /companies/{ticker}/filings/search?q=` | Semantic search over the stored 10-K. |
 | `POST /companies/{ticker}/financials/ingest` | Fetch SEC's structured (XBRL) figures for that filing. |
 | `GET /companies/{ticker}/financials` | The stored figures. |
-| `POST /companies/{ticker}/brief` | A five-section cited brief. |
+| `POST /companies/{ticker}/brief` | A five-section cited brief. An LLM-written one is stored and reused; `?refresh=true` rewrites it. |
 | `POST /agent/ask` | Ask the agent a question; it chooses and calls the tools above and returns its answer and every step. Costs tokens on each call. |
 
 The whole flow for one company:
@@ -214,6 +223,14 @@ listed under `gaps`. `BRIEF_PROVIDER` picks how the text is produced: `extractiv
 or `claude` (the Anthropic API writes sentences from the same sources, and claims
 without a valid citation are dropped). What each section contains is in
 `config/brief.yaml`.
+
+**Briefs written by an LLM cost money, so they are stored.** Asking again for the same
+company returns the stored brief with `cached: true` and no model call. The response also
+shows `input_tokens` and `output_tokens`, which is what writing it cost (a stored brief
+keeps showing its original cost). A stored brief is replaced automatically when anything
+it depends on changes: the stored financial figures, `config/brief.yaml`, the prompt, or
+the model. `?refresh=true` forces a rewrite. The extractive mode is free and is never
+stored.
 
 **The agent.** The easiest way is Swagger UI at <http://localhost:8000/docs>: click
 **Authorize**, enter the API key once, then try `POST /agent/ask`. Or from a terminal
@@ -379,7 +396,9 @@ How specific failures are handled:
   nothing is changed until it is repeated on a real one.
 - Similarity scores cannot tell a question the filing answers from one it does not
   (measured), so there is no score cutoff for "not found".
-- Briefs are not stored; each request recomputes. In `extractive` mode the same
+- LLM-written briefs are stored and reused (see above); extractive briefs are
+  recomputed each time. A stored brief is not time-limited, so it never expires on
+  its own: use `refresh=true` if you want a new one. In `extractive` mode the same
   passage can appear under several sections.
 - The `claude` brief provider and the agent have run live only once, on the
   synthetic fixture filing and fixture market data (the seven agent questions
@@ -406,6 +425,10 @@ ruff check .          # lint
 mypy app              # types
 pytest                # unit tests (no database) and integration tests (real Postgres)
 ```
+
+**Careful:** the integration tests use the same database as the running app and delete
+the filings they create, which removes any filing (and its stored briefs) you ingested
+for those companies. Re-ingest afterwards. A separate test database would fix this.
 
 CI (`.github/workflows/ci.yml`) runs the same against a pgvector service container.
 Unit tests mock every external call; integration tests run the real app and

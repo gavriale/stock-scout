@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal
 
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -8,8 +10,9 @@ from app.clients.embeddings import EmbeddingProvider
 from app.clients.llm import LlmClient
 from app.models.company import Company
 from app.models.filing import Filing
-from app.repositories import fact_repo, filing_repo
-from app.services import brief_llm, brief_sources, filing_service
+from app.models.financial_fact import FinancialFact
+from app.repositories import brief_repo, fact_repo, filing_repo
+from app.services import brief_cache, brief_llm, brief_sources, filing_service
 from app.services.brief_sources import Citation, Source
 from app.services.config_loader import load_brief_config, load_financial_metrics_config
 from app.services.config_models import BriefSectionConfig
@@ -30,6 +33,10 @@ class BriefSection:
     reason: str | None = None  # why a section is not_supported
     gaps: list[str] = field(default_factory=list)  # wanted figures the filing has no tag for
     dropped_claims: int = 0  # LLM claims rejected for missing/unknown citations
+    # What the model call for this section cost. Tokens are spent even when every
+    # claim is then rejected, so they are recorded on not_supported sections too.
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 @dataclass
@@ -39,6 +46,23 @@ class BriefResult:
     generator: str  # "extractive" or the LLM client's name
     disclaimer: str
     sections: list[BriefSection]
+    cached: bool = False  # True = served from storage, no model was called
+    generated_at: datetime | None = None  # when a stored brief was written (None = not stored)
+
+    @property
+    def input_tokens(self) -> int:
+        """What generating this brief cost. For a cached brief, the original cost."""
+        return sum(s.input_tokens for s in self.sections)
+
+    @property
+    def output_tokens(self) -> int:
+        return sum(s.output_tokens for s in self.sections)
+
+
+# Sections go in and out of the database as JSON. Pydantic reads our plain
+# dataclasses directly (including the nested ones and the dates), so there is no
+# hand-written to_dict / from_dict to keep in step with the fields.
+_SECTIONS_JSON = TypeAdapter(list[BriefSection])
 
 
 @dataclass
@@ -52,14 +76,23 @@ class _Gathered:
     needs_facts: bool
 
 
-def _gather(
+def _prepare(
     db: Session, embedder: EmbeddingProvider, ticker: str
-) -> tuple[Company, Filing, list[_Gathered]]:
-    """All the DB and embedding work, in one sync function so the caller can
-    run it in a worker thread with a single run_in_threadpool.
+) -> tuple[Company, Filing, list[FinancialFact]]:
+    """The cheap lookups every brief needs, including the cache check: the
+    company, its latest searchable filing, and its stored figures.
     """
     company, filing = filing_service.get_searchable_filing(db, embedder, ticker)
-    facts = fact_repo.get_for_filing(db, filing.id)
+    return company, filing, fact_repo.get_for_filing(db, filing.id)
+
+
+def _gather(
+    db: Session, embedder: EmbeddingProvider, filing: Filing, facts: list[FinancialFact]
+) -> list[_Gathered]:
+    """The search and source-building work, in one sync function so the caller
+    can run it in a worker thread with a single run_in_threadpool. Only reached
+    on a cache miss.
+    """
     labels = {m.name: m.label for m in load_financial_metrics_config().metrics}
 
     gathered: list[_Gathered] = []
@@ -90,11 +123,15 @@ def _gather(
                 needs_facts=bool(spec.facts) or spec.yoy,
             )
         )
-    return company, filing, gathered
+    return gathered
 
 
 async def generate_brief(
-    db: Session, embedder: EmbeddingProvider, llm: LlmClient | None, ticker: str
+    db: Session,
+    embedder: EmbeddingProvider,
+    llm: LlmClient | None,
+    ticker: str,
+    refresh: bool = False,
 ) -> BriefResult:
     """Build a cited brief from the company's latest stored 10-K and XBRL facts.
 
@@ -103,19 +140,67 @@ async def generate_brief(
     with its citation. With an LLM, the model may only restate the numbered
     sources, and any claim without a valid citation is dropped.
 
-    Same async/sync split as the other services: DB and embedding work runs
-    in a worker thread (`_gather`); only the LLM call is awaited.
-    """
-    company, filing, gathered = await run_in_threadpool(_gather, db, embedder, ticker)
+    Caching: an LLM-written brief costs money, so it is stored and the same
+    request returns the stored one with no model call. The key covers the
+    filing, the model, the stored figures, the brief config and the prompt
+    (services/brief_cache.py), so changing any of them produces a fresh brief.
+    `refresh=True` skips the lookup and replaces the stored brief. The
+    extractive mode is free and deterministic, so it is never stored.
 
+    Same async/sync split as the other services: DB and embedding work runs
+    in a worker thread; only the LLM calls are awaited.
+    """
+    company, filing, facts = await run_in_threadpool(_prepare, db, embedder, ticker)
+    config = load_brief_config()
+    generator = "extractive" if llm is None else llm.name
+    cache_key = brief_cache.brief_cache_key(config, facts, brief_llm.SYSTEM_PROMPT)
+
+    if llm is not None and not refresh:
+        stored = await run_in_threadpool(brief_repo.get, db, filing.id, generator, cache_key)
+        if stored is not None:
+            return BriefResult(
+                company=company,
+                filing=filing,
+                generator=generator,
+                disclaimer=stored.disclaimer,
+                sections=_SECTIONS_JSON.validate_python(stored.sections),
+                cached=True,
+                generated_at=stored.created_at,
+            )
+
+    gathered = await run_in_threadpool(_gather, db, embedder, filing, facts)
     sections = [await _write_section(g, llm) for g in gathered]
-    return BriefResult(
+    result = BriefResult(
         company=company,
         filing=filing,
-        generator="extractive" if llm is None else llm.name,
-        disclaimer=load_brief_config().disclaimer,
+        generator=generator,
+        disclaimer=config.disclaimer,
         sections=sections,
     )
+    if llm is not None:
+        result.generated_at = await run_in_threadpool(_store, db, result, cache_key)
+    return result
+
+
+def _store(db: Session, result: BriefResult, cache_key: str) -> datetime:
+    """Save a freshly written brief (replacing any with the same key) and commit."""
+    row = brief_repo.replace(
+        db,
+        filing_id=result.filing.id,
+        generator=result.generator,
+        config_hash=cache_key,
+        sections=_SECTIONS_JSON.dump_python(result.sections, mode="json"),
+        disclaimer=result.disclaimer,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+    )
+    created_at = row.created_at
+    db.commit()
+    # A commit expires loaded objects; reload the two the caller still reads, here
+    # in the worker thread, so the event loop never triggers a surprise DB query.
+    db.refresh(result.company)
+    db.refresh(result.filing)
+    return created_at
 
 
 async def _write_section(g: _Gathered, llm: LlmClient | None) -> BriefSection:
@@ -131,14 +216,15 @@ async def _write_section(g: _Gathered, llm: LlmClient | None) -> BriefSection:
         )
 
     prompt = brief_llm.build_user_prompt(spec.title, spec.instruction, g.sources)
-    raw = await llm.complete(brief_llm.SYSTEM_PROMPT, prompt)
+    reply = await llm.complete(brief_llm.SYSTEM_PROMPT, prompt)
     by_id = {s.id: s for s in g.sources}
-    parsed = brief_llm.parse_claims(raw, set(by_id))
+    parsed = brief_llm.parse_claims(reply.text, set(by_id))
     if not parsed.claims:
         return _not_supported(
             g,
             "The model returned no claim backed by a valid citation.",
             dropped=parsed.dropped,
+            tokens=(reply.input_tokens, reply.output_tokens),
         )
     items = [
         BriefItem(
@@ -157,6 +243,8 @@ async def _write_section(g: _Gathered, llm: LlmClient | None) -> BriefSection:
         items=items,
         gaps=g.gaps,
         dropped_claims=parsed.dropped,
+        input_tokens=reply.input_tokens,
+        output_tokens=reply.output_tokens,
     )
 
 
@@ -173,7 +261,9 @@ def _why_empty(g: _Gathered) -> str:
     return "; ".join(parts) + "."
 
 
-def _not_supported(g: _Gathered, reason: str, dropped: int = 0) -> BriefSection:
+def _not_supported(
+    g: _Gathered, reason: str, dropped: int = 0, tokens: tuple[int, int] = (0, 0)
+) -> BriefSection:
     return BriefSection(
         id=g.spec.id,
         title=g.spec.title,
@@ -182,4 +272,6 @@ def _not_supported(g: _Gathered, reason: str, dropped: int = 0) -> BriefSection:
         reason=reason,
         gaps=g.gaps,
         dropped_claims=dropped,
+        input_tokens=tokens[0],
+        output_tokens=tokens[1],
     )

@@ -1,4 +1,4 @@
-from app.clients.llm.base import LlmClient
+from app.clients.llm.base import LlmClient, LlmResult
 from app.clients.llm.claude import ClaudeLlmClient
 from app.clients.llm.fake import FakeLlmClient
 from app.config import settings
@@ -17,4 +17,4 @@ def get_llm_client() -> LlmClient | None:
     return None
 
 
-__all__ = ["LlmClient", "get_llm_client"]
+__all__ = ["LlmClient", "LlmResult", "get_llm_client"]

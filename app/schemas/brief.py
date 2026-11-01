@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -41,3 +41,9 @@ class BriefResponse(BaseModel):
     generator: str  # "extractive" (no LLM) or the model that wrote the text
     disclaimer: str
     sections: list[BriefSectionOut]
+    # LLM-written briefs are stored. cached=True means this one was served from storage
+    # and no model was called now; the token counts are what writing it originally cost.
+    cached: bool
+    generated_at: datetime | None  # when the stored brief was written; None if not stored
+    input_tokens: int  # 0 for the extractive mode, which calls no model
+    output_tokens: int

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select
 
 from app.clients.embeddings import get_embedding_provider
 from app.clients.embeddings.fake import FakeEmbeddingProvider
@@ -15,8 +15,9 @@ from app.clients.sec.fixture import FixtureSecClient
 from app.config import settings
 from app.db.base import SessionLocal
 from app.main import app
+from app.models.brief import Brief
 from app.models.filing import Filing
-from app.repositories import company_repo
+from app.repositories import company_repo, filing_repo
 from app.scripts.seed_universe import seed_all
 
 client = TestClient(app)
@@ -219,3 +220,159 @@ def test_unknown_ticker_returns_404() -> None:
 
 def test_brief_requires_an_api_key(active_tickers: list[str]) -> None:
     assert client.post(f"/companies/{active_tickers[0]}/brief").status_code == 401
+
+
+# --- storing LLM-written briefs ------------------------------------------------
+
+
+def shared_llm(input_tokens: int = 0, output_tokens: int = 0) -> FakeLlmClient:
+    """One fake model for every request in a test, so its call count spans requests."""
+    llm = FakeLlmClient(input_tokens=input_tokens, output_tokens=output_tokens)
+    app.dependency_overrides[get_llm_client] = lambda: llm
+    return llm
+
+
+def brief_with(ticker: str, **params: str) -> dict[str, Any]:
+    response = client.post(f"/companies/{ticker}/brief", headers=AUTH_HEADERS, params=params)
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def stored_brief_count(ticker: str) -> int:
+    db = SessionLocal()
+    try:
+        company = company_repo.get_by_ticker(db, ticker)
+        assert company is not None
+        filing = filing_repo.get_latest_for_company(db, company.id)
+        if filing is None:
+            return 0
+        stmt = select(func.count()).select_from(Brief).where(Brief.filing_id == filing.id)
+        return int(db.execute(stmt).scalar_one())
+    finally:
+        db.close()
+
+
+def test_asking_twice_calls_the_model_once_and_returns_the_stored_brief(
+    active_tickers: list[str],
+) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+    llm = shared_llm(input_tokens=100, output_tokens=20)
+
+    first = brief_with(ticker)
+    calls_for_one_brief = len(llm.calls)
+    second = brief_with(ticker)
+
+    assert calls_for_one_brief == len(SECTION_IDS)  # one call per section
+    assert len(llm.calls) == calls_for_one_brief  # the second request called nothing
+    assert (first["cached"], second["cached"]) == (False, True)
+    assert second["sections"] == first["sections"]
+    assert second["generated_at"] is not None
+    # Cost is reported, and a stored brief still shows what writing it cost.
+    assert (first["input_tokens"], first["output_tokens"]) == (500, 100)
+    assert (second["input_tokens"], second["output_tokens"]) == (500, 100)
+    assert stored_brief_count(ticker) == 1
+
+
+def test_refresh_calls_the_model_again_and_replaces_the_stored_brief(
+    active_tickers: list[str],
+) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+    llm = shared_llm()
+    brief_with(ticker)
+
+    refreshed = brief_with(ticker, refresh="true")
+
+    assert len(llm.calls) == 2 * len(SECTION_IDS)
+    assert refreshed["cached"] is False
+    assert stored_brief_count(ticker) == 1  # replaced, not duplicated
+    assert brief_with(ticker)["cached"] is True  # and the new one is what is served
+
+
+def test_new_financial_figures_make_the_stored_brief_stale_so_a_new_one_is_written(
+    active_tickers: list[str],
+) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=False)
+    llm = shared_llm()
+    without_figures = brief_with(ticker)
+
+    client.post(f"/companies/{ticker}/financials/ingest", headers=AUTH_HEADERS)
+    with_figures = brief_with(ticker)
+
+    assert with_figures["cached"] is False
+    assert len(llm.calls) == 2 * len(SECTION_IDS)
+    assert len(section(with_figures, "balance_sheet_health")["gaps"]) < len(
+        section(without_figures, "balance_sheet_health")["gaps"]
+    )
+
+
+def test_a_different_model_does_not_reuse_another_models_brief(active_tickers: list[str]) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+    shared_llm()
+    brief_with(ticker)
+
+    other = FakeLlmClient()
+    other.name = "fake-other-model"
+    app.dependency_overrides[get_llm_client] = lambda: other
+
+    assert brief_with(ticker)["cached"] is False
+    assert len(other.calls) == len(SECTION_IDS)
+    assert stored_brief_count(ticker) == 2
+
+
+def test_the_extractive_mode_is_never_stored(active_tickers: list[str]) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)  # the autouse fixture selects the extractive mode
+
+    first = brief_with(ticker)
+    second = brief_with(ticker)
+
+    assert (first["cached"], second["cached"]) == (False, False)
+    assert first["generated_at"] is None
+    assert (first["input_tokens"], first["output_tokens"]) == (0, 0)
+    assert stored_brief_count(ticker) == 0
+
+
+def test_a_failed_generation_stores_nothing(active_tickers: list[str]) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+    app.dependency_overrides[get_llm_client] = lambda: FakeLlmClient(lambda system, user: "oops")
+
+    assert brief(ticker).status_code == 502
+
+    assert stored_brief_count(ticker) == 0
+    llm = shared_llm()
+    assert brief_with(ticker)["cached"] is False  # the next request really generates
+    assert len(llm.calls) == len(SECTION_IDS)
+
+
+def test_deleting_a_filing_deletes_its_stored_briefs(active_tickers: list[str]) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+    shared_llm()
+    brief_with(ticker)
+    assert stored_brief_count(ticker) == 1
+    db = SessionLocal()
+    try:
+        company = company_repo.get_by_ticker(db, ticker)
+        assert company is not None
+        filing = filing_repo.get_latest_for_company(db, company.id)
+        assert filing is not None
+        filing_id = filing.id
+    finally:
+        db.close()
+
+    _delete_filings_for([ticker])
+
+    db = SessionLocal()
+    try:
+        remaining = db.execute(
+            select(func.count()).select_from(Brief).where(Brief.filing_id == filing_id)
+        ).scalar_one()
+    finally:
+        db.close()
+    assert remaining == 0

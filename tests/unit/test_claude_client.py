@@ -29,9 +29,9 @@ def test_sends_the_prompt_and_returns_the_text_blocks() -> None:
 
     client = make_client(httpx.MockTransport(handler))
 
-    text = asyncio.run(client.complete("be brief", "say hi"))
+    reply = asyncio.run(client.complete("be brief", "say hi"))
 
-    assert text == "Hello there"
+    assert reply.text == "Hello there"
     request = seen[0]
     assert request.headers["x-api-key"] == "test-key"
     assert request.headers["anthropic-version"] == "2023-06-01"
@@ -40,6 +40,33 @@ def test_sends_the_prompt_and_returns_the_text_blocks() -> None:
     assert body["system"] == "be brief"
     assert body["messages"] == [{"role": "user", "content": "say hi"}]
     assert client.name == "claude:test-model"
+
+
+def test_token_usage_is_read_from_the_response() -> None:
+    body = {
+        "content": [{"type": "text", "text": "ok"}],
+        "usage": {"input_tokens": 1234, "output_tokens": 56},
+    }
+    client = make_client(httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
+
+    reply = asyncio.run(client.complete("s", "u"))
+
+    assert (reply.input_tokens, reply.output_tokens) == (1234, 56)
+
+
+@pytest.mark.parametrize("usage", [None, "nope", {}, {"input_tokens": 7}])
+def test_a_missing_or_odd_usage_block_counts_as_zero_and_does_not_fail_the_call(
+    usage: object,
+) -> None:
+    body: dict[str, object] = {"content": [{"type": "text", "text": "ok"}]}
+    if usage is not None:
+        body["usage"] = usage
+    client = make_client(httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
+
+    reply = asyncio.run(client.complete("s", "u"))
+
+    assert reply.text == "ok"
+    assert reply.output_tokens == 0
 
 
 def test_http_error_status_is_a_provider_error() -> None:

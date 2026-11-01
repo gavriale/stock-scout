@@ -1,6 +1,6 @@
 import httpx
 
-from app.clients.llm.base import LlmClient
+from app.clients.llm.base import LlmClient, LlmResult
 from app.config import settings
 from app.core.exceptions import LlmNotConfiguredError, UpstreamProviderError
 
@@ -36,7 +36,7 @@ class ClaudeLlmClient(LlmClient):
         self._transport = transport
         self.name = f"claude:{self._model}"
 
-    async def complete(self, system: str, user: str) -> str:
+    async def complete(self, system: str, user: str) -> LlmResult:
         body = {
             "model": self._model,
             "max_tokens": self._max_tokens,
@@ -55,10 +55,16 @@ class ClaudeLlmClient(LlmClient):
                 f"Anthropic API returned HTTP {response.status_code}: {response.text[:200]}"
             )
         try:
-            blocks = response.json()["content"]
-            text = "".join(b["text"] for b in blocks if b.get("type") == "text")
+            reply = response.json()
+            text = "".join(b["text"] for b in reply["content"] if b.get("type") == "text")
         except (ValueError, KeyError, TypeError) as exc:
             raise UpstreamProviderError("Anthropic API returned an unexpected body") from exc
         if not text.strip():
             raise UpstreamProviderError("Anthropic API returned an empty reply")
-        return text
+        # Billing is by tokens. A missing usage block counts as 0 rather than failing a good reply.
+        usage = reply.get("usage") if isinstance(reply.get("usage"), dict) else {}
+        return LlmResult(
+            text=text,
+            input_tokens=int(usage.get("input_tokens", 0)),
+            output_tokens=int(usage.get("output_tokens", 0)),
+        )

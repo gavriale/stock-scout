@@ -130,6 +130,8 @@ def compact_brief(body: dict[str, Any]) -> dict[str, Any]:
         "filing": body.get("accession_number"),
         "filing_date": body.get("filing_date"),
         "written_by": body.get("generator"),
+        "stored_brief": body.get("cached"),  # True = a stored brief; no model call was made now
+        "written_at": body.get("generated_at"),
         "disclaimer": body.get("disclaimer"),
         "sections": sections,
     }

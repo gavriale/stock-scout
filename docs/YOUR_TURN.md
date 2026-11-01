@@ -283,3 +283,17 @@ verify it worked.
    from the README list.
    - Files: `app/core/security.py`, `README.md`, a test.
    - Verify: a unit test for the new behaviour; the README no longer lists it.
+
+## Brief cache
+
+1. **Report what the briefs cost.** Add `GET /companies/{ticker}/briefs` listing the stored briefs for a company (model, when written, tokens), and a total of all tokens spent across all stored briefs.
+   - Files: `app/repositories/brief_repo.py` (a `list_for_company` and a `SUM` query), `app/routers/companies.py`, a schema, a test.
+   - Verify: an integration test that writes two briefs with a fake model that reports tokens, and checks the totals.
+
+2. **Give the tests their own database.** Integration tests currently delete filings in the same database the app uses. Create a second database in the Compose Postgres, point the tests at it (a `conftest.py` or an environment variable in `pyproject.toml`), and run migrations on it before the tests.
+   - Files: `tests/conftest.py`, `docker-compose.yml` or an init script, CI workflow.
+   - Verify: ingest LEU by hand, run `pytest`, and LEU's filing is still there.
+
+3. **Make a prompt change invalidate by itself.** `BRIEF_LOGIC_VERSION` is bumped by hand, which is easy to forget. Find which part of the generation code determines the user prompt, and fold something derived from it into the cache key, so editing it changes the key without remembering to bump a number.
+   - Files: `app/services/brief_cache.py`, `app/services/brief_llm.py`, tests.
+   - Verify: a test that changing the prompt-building output changes the key.

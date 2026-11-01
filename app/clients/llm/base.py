@@ -1,4 +1,16 @@
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class LlmResult:
+    """What a model call returned: the text, and what the call cost in tokens.
+    Tokens are how the provider bills, so they are reported with every call.
+    """
+
+    text: str
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 class LlmClient(ABC):
@@ -13,7 +25,7 @@ class LlmClient(ABC):
     name: str
 
     @abstractmethod
-    async def complete(self, system: str, user: str) -> str:
-        """The model's reply as plain text. Raises UpstreamProviderError if
-        the provider fails or returns nothing usable -- never an empty guess.
+    async def complete(self, system: str, user: str) -> LlmResult:
+        """The model's reply and its token usage. Raises UpstreamProviderError
+        if the provider fails or returns nothing usable -- never an empty guess.
         """

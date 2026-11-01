@@ -88,6 +88,15 @@ def test_compact_brief_marks_every_cut() -> None:
     assert compact_brief(body)["disclaimer"] == "Research lead only."
 
 
+def test_compact_brief_tells_the_model_when_the_brief_was_stored() -> None:
+    body = {"sections": [], "cached": True, "generated_at": "2026-11-01T12:00:00Z"}
+
+    compact = compact_brief(body)
+
+    assert compact["stored_brief"] is True
+    assert compact["written_at"] == "2026-11-01T12:00:00Z"
+
+
 def test_compact_brief_rejects_an_answer_without_sections() -> None:
     with pytest.raises(ToolError) as caught:
         compact_brief({"ticker": "LEU"})
