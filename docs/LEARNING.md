@@ -573,3 +573,56 @@ answerable question from an unanswerable one, so there is no score cutoff for
   large tool results are paid for again on every later step. That is why
   `compact_brief` exists.
 - **Injection surface**: briefs quote filing text. See `docs/AGENT.md`.
+
+## Slice 7 — README, architecture diagrams, error handling, limitations
+
+### What was added
+
+- A rewritten `README.md`. It had grown one section per slice and had started to
+  contradict itself (it still promised "a hot/cold reading per theme"), so it was
+  reorganised instead of appended to: architecture, quickstart, an endpoint table,
+  configuration, key decisions, error handling, safety, known limitations,
+  testing, and a map of the docs.
+- Four Mermaid diagrams: the components, the company-to-brief flow, the agent
+  loop, and the data model. GitHub draws them from the text.
+- An error-handling section (the one JSON shape, a status table, how each kind of
+  failure is handled), a safety section, and a known-limitations section.
+- `tests/unit/test_readme.py`: fails if the README names a file, an error class or
+  an endpoint that does not exist, or loses its diagrams.
+
+### Reading order
+
+1. `README.md`, top to bottom, with `/docs` open in the browser (the running API).
+2. The error table next to `app/core/exceptions.py` and `app/core/error_handlers.py`.
+3. The configuration tables next to `app/config.py` and `.env.example`.
+4. `tests/unit/test_readme.py`.
+
+### Concepts introduced
+
+- **Diagrams as code** (Mermaid): the diagram is text in the repository, reviewed
+  and versioned like code, instead of an image that goes stale. Four kinds were
+  used: `flowchart`, `sequenceDiagram`, `erDiagram`, and `subgraph` to group boxes.
+- **Documentation as a tested artifact**: the README's concrete claims are checked
+  by tests, so a rename or a removed endpoint fails CI instead of leaving a lie.
+- **Inspecting routes at runtime** (`app.routes`): FastAPI exposes every registered
+  route with its path and methods, so a test can compare the code with the docs.
+  Similar to reading Spring's request mappings or ASP.NET's endpoint data source.
+- **One error shape, one handler**: every `AppError` subclass maps to a status in
+  one place. The table in the README is the contract callers rely on.
+- **Writing limitations down**: a limitation you have listed is a decision; one
+  you have not is a surprise for the next reader (or for you in production).
+
+### Things worth knowing
+
+- **The diagrams were checked with Mermaid's own parser** (version 11, run locally
+  in Node), and the check was confirmed to reject a broken diagram. It is not part
+  of CI, so a future edit could break rendering; opening the README on GitHub is
+  the real test.
+- **The guard test checks names, not truth.** It proves the README does not name
+  things that are gone. It cannot prove a sentence such as "the service does not
+  retry" is still correct. Limitations and behaviour still need a human read.
+- **`/health` still returns a raw 500 when the database is down.** The code comment
+  says this would be fixed in Slice 1; it never was. It is listed as a limitation
+  and is the subject of your Slice 0 exercises, so it was left alone.
+- **"37 seeded names"** comes from counting the seed files (8 + 6 + 5 + 6 + 6 + 6).
+  If you add a theme, update the README; no test checks that number.

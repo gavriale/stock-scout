@@ -258,3 +258,26 @@ verify it worked.
    file that fails if `screen_theme` runs.
    - Files: `app/clients/sec/fixture.py`, `data/eval/agent_questions.yaml`.
    - Verify: the trace, and the eval result.
+
+## Slice 7 (README and diagrams)
+
+1. **Draw the life of one request.** Add a Mermaid `sequenceDiagram` for
+   `POST /companies/{ticker}/brief`: router, service, repositories, the embedder,
+   pgvector, and the optional LLM branch. Check it against the code by following
+   `brief_service.generate_brief`.
+   - Files: `README.md`.
+   - Verify: it renders on GitHub (or in an editor's Mermaid preview), and
+     `pytest tests/unit/test_readme.py` still passes.
+
+2. **Guard the other docs too.** Extend `tests/unit/test_readme.py` so the same
+   "named files must exist" check runs over every file in `docs/`. Fix whatever it
+   finds.
+   - Files: `tests/unit/test_readme.py`, and any doc it flags.
+   - Verify: the test fails if you temporarily rename a file a doc mentions.
+
+3. **Close one limitation.** Pick an item from "Known limitations" that is small,
+   for example comparing the API key with `hmac.compare_digest` so the comparison
+   takes the same time whatever is wrong, and fix it with a test. Then remove it
+   from the README list.
+   - Files: `app/core/security.py`, `README.md`, a test.
+   - Verify: a unit test for the new behaviour; the README no longer lists it.
