@@ -14,6 +14,7 @@ from app.schemas.filing import (
     FinancialFactOut,
     FinancialsResponse,
     IngestResponse,
+    LatestQuarterOut,
     SearchResponse,
 )
 from app.schemas.screen import CompanyScoreResponse, CompanyThemeScoreOut
@@ -121,8 +122,21 @@ def _financials_response(result: FinancialsResult, ingested: bool | None) -> Fin
         ticker=result.company.ticker,
         accession_number=result.filing.accession_number,
         filing_date=result.filing.filing_date,
-        fiscal_year_end=max((f.period_end for f in result.facts), default=None),
+        fiscal_year_end=max(
+            (f.period_end for f in result.facts if f.source_form == "10-K"), default=None
+        ),
         already_ingested=ingested,
+        latest_quarter=(
+            LatestQuarterOut(
+                form=result.latest_quarter.form,
+                fiscal_period=result.latest_quarter.fiscal_period,
+                period_end=result.latest_quarter.period_end,
+                accession_number=result.latest_quarter.accession,
+                filed=result.latest_quarter.filed,
+            )
+            if result.latest_quarter
+            else None
+        ),
         facts=[
             FinancialFactOut(
                 metric=f.metric,
@@ -132,6 +146,10 @@ def _financials_response(result: FinancialsResult, ingested: bool | None) -> Fin
                 period_start=f.period_start,
                 period_end=f.period_end,
                 xbrl_tag=f.xbrl_tag,
+                source_form=f.source_form,
+                source_accession=f.source_accession,
+                source_filed=f.source_filed,
+                fiscal_period=f.fiscal_period,
             )
             for f in result.facts
         ],

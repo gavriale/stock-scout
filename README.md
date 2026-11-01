@@ -199,8 +199,8 @@ Every endpoint except `/health` needs the header `X-API-Key` (default
 | `GET /companies/{ticker}/score` | One company's latest result in each theme. |
 | `POST /companies/{ticker}/filings/ingest` | Fetch, parse, chunk, embed and store the latest 10-K. Only for `active` companies. |
 | `GET /companies/{ticker}/filings/search?q=` | Semantic search over the stored 10-K. |
-| `POST /companies/{ticker}/financials/ingest` | Fetch SEC's structured (XBRL) figures for that filing. |
-| `GET /companies/{ticker}/financials` | The stored figures. |
+| `POST /companies/{ticker}/financials/ingest` | Fetch SEC's structured (XBRL) figures: the annual ones from the stored 10-K, and those of the latest quarterly report (10-Q) filed after it. Fetches again on every call, so a newly filed quarter is picked up. |
+| `GET /companies/{ticker}/financials` | The stored figures, each marked with the report it came from. |
 | `POST /companies/{ticker}/brief` | A five-section cited brief. An LLM-written one is stored and reused; `?refresh=true` rewrites it. |
 | `POST /agent/ask` | Ask the agent a question; it chooses and calls the tools above and returns its answer and every step. Costs tokens on each call. |
 
@@ -233,8 +233,18 @@ the model. `?refresh=true` forces a rewrite. The extractive mode is free and is 
 stored.
 
 Every brief also carries a `data_notice`: one sentence saying which reports its numbers
-come from and how old they are (for example, annual figures for the fiscal year ended
-2025-12-31, from the 10-K filed 2026-02-11). The agent passes it on to the user.
+come from and how old they are, for example: *Annual figures: fiscal year ended
+2025-12-31 (10-K filed 2026-02-11). Latest quarterly figures: Q2 10-Q for the period ended
+2026-06-30, filed 2026-08-06.* The agent passes it on to the user.
+
+**Current figures, not just last year's.** A 10-K is up to a year old by the time the next
+one appears, so the figures also come from the latest quarterly report (10-Q). The brief
+adds, all computed in code and each citing its sources: the balance sheet at the quarter
+end against the last fiscal year end; the year to date against the same period a year
+earlier; and trailing twelve months (last fiscal year + this year to date - the same
+period last year). The newest lines come first. Only the quarterly *figures* are read,
+not the 10-Q's text. To pick up a newly filed quarter, run the financials ingest again;
+a stored LLM-written brief is then replaced automatically.
 
 **The agent.** The easiest way is Swagger UI at <http://localhost:8000/docs>: click
 **Authorize**, enter the API key once, then try `POST /agent/ask`. Or from a terminal
@@ -277,7 +287,7 @@ secret lives in YAML instead, so changing it is a data change, not a code change
 |---|---|
 | `data/themes/*.yaml`, `data/universe/*_seed.csv` | Themes: keywords and the seeded companies. Adding a theme adds two files. |
 | `config/scoring.yaml` | The five score components: weights, good/poor thresholds, the cutoff. |
-| `config/financial_metrics.yaml` | Which XBRL tags may carry each metric. |
+| `config/financial_metrics.yaml` | Which XBRL tags may carry each metric, and how quarterly periods are matched. |
 | `config/brief.yaml` | Brief sections, their search queries, and the disclaimer text. |
 
 ## Key decisions
@@ -309,7 +319,8 @@ secret lives in YAML instead, so changing it is a data change, not a code change
   transparent, though arguably harsh (`docs/YOUR_TURN.md` revisits it).
 - **Text for narrative, XBRL for numbers.** The 10-K parser flattens tables and
   skips the financial statements on purpose, so figures come from SEC's structured
-  XBRL data, which labels each number with its period and filing.
+  XBRL data, which labels each number with its period and filing. That covers the
+  latest 10-Q too, so the numbers are not stuck at the last fiscal year end.
 - **Local embeddings behind an interface.** `bge-small-en-v1.5` runs in-process:
   no key, no per-call cost. The trade-offs are a large image (PyTorch), a first-use
   download, and a vector size (384) fixed in the table. Each filing records which
@@ -389,8 +400,10 @@ How specific failures are handled:
   is about 8 companies/day, and requests for cache misses are fired concurrently,
   so the roughly 1 request/second pace is not enforced.
 - 10-K only: foreign filers (20-F/40-F) and amendments (10-K/A) are skipped. Only
-  the latest filing per company is used, so year-on-year change comes from XBRL
-  figures, not from comparing two filings' text.
+  the latest 10-K per company is used for text, so year-on-year change comes from XBRL
+  figures, not from comparing two filings' text. A 10-Q's text is not read, only its
+  figures, and a newly filed quarter is only noticed when the financials ingest is
+  run again.
 - The parser is heuristic and keeps Items 1, 1A, 3, 7 and 7A. Unusual filings may
   lose a section; it is reported, not hidden.
 

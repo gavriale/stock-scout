@@ -96,10 +96,24 @@ class FixtureSecClient(SecFilingClient):
         return fixture_company_facts(cik)
 
 
+# What SEC records on each entry besides the value: when the report was filed, and the
+# fiscal period it covers. The fixture's 10-K is "filed" 2026-03-01 (as FixtureSecClient
+# says), and its one 10-Q 2026-05-06.
+_FILED = {"10-K": ("2026-03-01", "FY"), "10-Q": ("2026-05-06", "Q1")}
+
+
 def _fact(
     end: str, val: int, accn: str, start: str | None = None, form: str = "10-K"
 ) -> dict[str, Any]:
-    entry: dict[str, Any] = {"end": end, "val": val, "accn": accn, "form": form}
+    filed, period = _FILED[form]
+    entry: dict[str, Any] = {
+        "end": end,
+        "val": val,
+        "accn": accn,
+        "form": form,
+        "filed": filed,
+        "fp": period,
+    }
     if start:
         entry["start"] = start
     return entry
@@ -109,9 +123,11 @@ def fixture_company_facts(cik: str) -> dict[str, Any]:
     """Synthetic XBRL company-facts payload, same shape as SEC's real one
     (https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json). All
     numbers are invented. It deliberately includes the awkward cases the
-    extractor must handle: the prior year repeated inside the same 10-K, a
-    quarterly (10-Q) value that must be ignored, a second tag alias, and no
-    debt tag at all (so long_term_debt stays missing).
+    extractors must handle: the prior year repeated inside the same 10-K, a
+    second tag alias, no debt tag at all (so long_term_debt stays missing), and
+    one 10-Q (Q1 2026) laid out the way real ones are: the quarter's own figures
+    and the same quarter a year earlier, the fiscal year end repeated as a
+    comparative balance sheet, and a stray older quarter end.
     """
     ours = f"{cik}-26-000001"  # the accession FixtureSecClient reports
     older = f"{cik}-25-000001"
@@ -128,6 +144,7 @@ def fixture_company_facts(cik: str) -> dict[str, Any]:
                             _fact("2025-12-31", 120_000_000, ours),
                             _fact("2024-12-31", 90_000_000, ours),
                             _fact("2026-03-31", 80_000_000, quarter, form="10-Q"),
+                            _fact("2025-12-31", 120_000_000, quarter, form="10-Q"),
                         ]
                     }
                 },
@@ -136,6 +153,8 @@ def fixture_company_facts(cik: str) -> dict[str, Any]:
                         "USD": [
                             _fact("2025-12-31", 500_000_000, ours),
                             _fact("2024-12-31", 430_000_000, ours),
+                            _fact("2026-03-31", 520_000_000, quarter, form="10-Q"),
+                            _fact("2025-12-31", 500_000_000, quarter, form="10-Q"),
                         ]
                     }
                 },
@@ -144,6 +163,8 @@ def fixture_company_facts(cik: str) -> dict[str, Any]:
                         "USD": [
                             _fact("2025-12-31", 200_000_000, ours),
                             _fact("2024-12-31", 190_000_000, ours),
+                            _fact("2026-03-31", 210_000_000, quarter, form="10-Q"),
+                            _fact("2025-12-31", 200_000_000, quarter, form="10-Q"),
                         ]
                     }
                 },
@@ -152,6 +173,9 @@ def fixture_company_facts(cik: str) -> dict[str, Any]:
                         "USD": [
                             _fact("2025-12-31", 300_000_000, ours),
                             _fact("2024-12-31", 240_000_000, ours),
+                            _fact("2026-03-31", 310_000_000, quarter, form="10-Q"),
+                            _fact("2025-12-31", 300_000_000, quarter, form="10-Q"),
+                            _fact("2025-03-31", 250_000_000, quarter, form="10-Q"),  # stray
                         ]
                     }
                 },
@@ -162,6 +186,12 @@ def fixture_company_facts(cik: str) -> dict[str, Any]:
                             _fact("2025-12-31", 150_000_000, ours, start="2025-01-01"),
                             _fact("2024-12-31", 100_000_000, ours, start="2024-01-01"),
                             _fact("2025-12-31", 40_000_000, ours, start="2025-10-01"),
+                            _fact(
+                                "2026-03-31", 40_000_000, quarter, start="2026-01-01", form="10-Q"
+                            ),
+                            _fact(
+                                "2025-03-31", 30_000_000, quarter, start="2025-01-01", form="10-Q"
+                            ),
                         ]
                     }
                 },
@@ -170,6 +200,12 @@ def fixture_company_facts(cik: str) -> dict[str, Any]:
                         "USD": [
                             _fact("2025-12-31", -25_000_000, ours, start="2025-01-01"),
                             _fact("2024-12-31", -30_000_000, ours, start="2024-01-01"),
+                            _fact(
+                                "2026-03-31", -5_000_000, quarter, start="2026-01-01", form="10-Q"
+                            ),
+                            _fact(
+                                "2025-03-31", -8_000_000, quarter, start="2025-01-01", form="10-Q"
+                            ),
                         ]
                     }
                 },
@@ -178,6 +214,12 @@ def fixture_company_facts(cik: str) -> dict[str, Any]:
                         "USD": [
                             _fact("2025-12-31", -18_000_000, ours, start="2025-01-01"),
                             _fact("2024-12-31", -22_000_000, ours, start="2024-01-01"),
+                            _fact(
+                                "2026-03-31", -3_000_000, quarter, start="2026-01-01", form="10-Q"
+                            ),
+                            _fact(
+                                "2025-03-31", -6_000_000, quarter, start="2025-01-01", form="10-Q"
+                            ),
                         ]
                     }
                 },

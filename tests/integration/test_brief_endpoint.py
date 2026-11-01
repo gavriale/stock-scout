@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
+from tests.integration.test_financials_endpoint import NoQuarterSecClient
 
 from app.clients.embeddings import get_embedding_provider
 from app.clients.embeddings.fake import FakeEmbeddingProvider
@@ -386,6 +387,99 @@ def test_every_brief_says_how_current_its_numbers_are(active_tickers: list[str])
     ingest(ticker, financials=False)
     without_figures = brief_with(ticker)["data_notice"]
 
-    assert "fiscal year ended 2025-12-31" in with_figures
-    assert "Quarterly reports filed after it are not included" in with_figures
+    assert "Annual figures: fiscal year ended 2025-12-31" in with_figures
+    assert "Latest quarterly figures: Q1 10-Q for the period ended 2026-03-31" in with_figures
     assert "No financial figures are stored" in without_figures
+
+
+# --- quarterly figures in briefs ---------------------------------------------------
+
+
+def lines_of(body: dict[str, Any], section_id: str) -> list[str]:
+    return [i["text"] for i in section(body, section_id)["items"]]
+
+
+def test_the_brief_uses_the_latest_quarter_with_year_to_date_and_trailing_figures(
+    active_tickers: list[str],
+) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+
+    body = brief_with(ticker)
+
+    balance = [
+        t
+        for t in lines_of(body, "balance_sheet_health")
+        if t.startswith("Cash and cash equivalents: 80,000,000")
+    ]
+    assert balance and "as of 2026-03-31 (Q1 10-Q filed 2026-05-06)" in balance[0]
+    assert "vs. 120,000,000 USD at the fiscal year end 2025-12-31" in balance[0]
+    revenue = lines_of(body, "revenue_drivers")
+    # 150M (2025) + 40M (Q1 2026) - 30M (Q1 2025)
+    assert any("trailing twelve months to 2026-03-31: 160,000,000 USD" in t for t in revenue)
+    assert any(
+        t.startswith("Revenue, year to date") and "change +10,000,000 USD (+33.3%)" in t
+        for t in revenue
+    )
+    changes = lines_of(body, "changes_vs_prior_year")
+    assert any(
+        "Net income" in t and "trailing twelve months" in t and "-22,000,000" in t for t in changes
+    )
+
+
+def test_every_quarterly_line_cites_the_report_it_came_from(active_tickers: list[str]) -> None:
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+
+    body = brief_with(ticker)
+
+    quarterly_items = [
+        item
+        for s in body["sections"]
+        for item in s["items"]
+        if "year to date" in item["text"] or "trailing twelve" in item["text"]
+    ]
+    assert quarterly_items
+    for item in quarterly_items:
+        assert item["citations"]
+        assert all(c["kind"] == "xbrl_fact" for c in item["citations"])
+        assert any("(Q1 10-Q)" in c["label"] for c in item["citations"])
+
+
+def test_a_newly_filed_quarter_makes_the_stored_brief_stale_so_a_new_one_is_written(
+    active_tickers: list[str],
+) -> None:
+    ticker = active_tickers[0]
+    _delete_filings_for([ticker])
+    client.post(f"/companies/{ticker}/filings/ingest", headers=AUTH_HEADERS)
+    app.dependency_overrides[get_sec_client] = NoQuarterSecClient  # before the 10-Q exists
+    client.post(f"/companies/{ticker}/financials/ingest", headers=AUTH_HEADERS)
+    llm = shared_llm()
+    before = brief_with(ticker)
+    assert brief_with(ticker)["cached"] is True  # stored, as usual
+
+    app.dependency_overrides[get_sec_client] = FixtureSecClient  # the quarter has been filed
+    client.post(f"/companies/{ticker}/financials/ingest", headers=AUTH_HEADERS)
+    after = brief_with(ticker)
+
+    assert after["cached"] is False  # nobody asked for a refresh; the new figures forced it
+    assert len(llm.calls) == 2 * len(SECTION_IDS)
+    assert "No quarterly report newer than it is stored" in before["data_notice"]
+    assert "Latest quarterly figures: Q1 10-Q" in after["data_notice"]
+
+
+def test_the_newest_figures_come_before_the_older_annual_ones(active_tickers: list[str]) -> None:
+    # The agent shows only the first items of a section, so order decides what it sees.
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+
+    items = section(brief_with(ticker), "balance_sheet_health")["items"]
+
+    kinds = [
+        ("quarter" if "(Q1 10-Q)" in i["citations"][0]["label"] else "annual")
+        for i in items
+        if i["citations"][0]["kind"] == "xbrl_fact"
+    ]
+    assert "quarter" in kinds and "annual" in kinds
+    assert kinds.index("quarter") < kinds.index("annual")
+    assert kinds == sorted(kinds, key=lambda k: k != "quarter")  # all quarterly lines first

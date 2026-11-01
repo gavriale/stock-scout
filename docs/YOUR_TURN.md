@@ -297,3 +297,17 @@ verify it worked.
 3. **Make a prompt change invalidate by itself.** `BRIEF_LOGIC_VERSION` is bumped by hand, which is easy to forget. Find which part of the generation code determines the user prompt, and fold something derived from it into the cache key, so editing it changes the key without remembering to bump a number.
    - Files: `app/services/brief_cache.py`, `app/services/brief_llm.py`, tests.
    - Verify: a test that changing the prompt-building output changes the key.
+
+## Quarterly figures
+
+1. **Add the standalone latest quarter.** The 10-Q also holds the 3 months alone (for example Q2 2026 revenue of $176.1M against $154.5M). Extend the extractor to keep it, and add a line "Revenue, latest quarter vs. the same quarter a year earlier" to the brief.
+   - Files: `app/services/xbrl_facts.py`, `app/services/brief_sources.py`, tests.
+   - Verify: a unit test using `add_q2` in `tests/unit/test_xbrl_quarterly.py`, then run it on the real LEU data.
+
+2. **Notice a new quarter by itself.** Today the financials ingest has to be run to find a newly filed 10-Q. Write a small script (`app/scripts/refresh_financials.py`) that re-runs it for every company with a stored filing, so it can be scheduled.
+   - Files: a new script modelled on `app/scripts/seed_universe.py`.
+   - Verify: with the fixture client, start from a company whose figures have no quarter, run the script after switching the client, and check `latest_quarter` appears.
+
+3. **Cover a fiscal year that does not end in December.** The adjacency check allows a week between the fiscal year end and the year to date's start. Write a test with a June fiscal year end (a Q1 that runs July to September) and a 52/53-week year, and confirm trailing twelve months still joins up, and that it declines when it should.
+   - Files: `tests/unit/test_brief_quarterly_sources.py`.
+   - Verify: both cases pass, and breaking `ADJACENT_DAYS` makes one fail.

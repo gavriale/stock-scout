@@ -665,3 +665,41 @@ An LLM-written brief costs five model calls. Rewriting an identical one on every
 - **Tokens spent on rejected claims are still counted**, since the provider bills for them.
 - **The integration tests share your dev database** and delete the filings they create, which wiped the LEU filing you had ingested. The README now warns about it; a separate test database is on the ideas list.
 - **The first measurement corrected an estimate:** one brief used about 2,600 input and 1,600 output tokens, well below the 7,000 input I had guessed. Measure before you budget.
+
+## Quarterly figures and data freshness (added after Slice 7)
+
+A brief built only from a 10-K describes the company as of its last fiscal year end. For LEU, on 1 November 2026, that meant 31 December 2025: ten months old, with a Q1 and a Q2 report already filed. This adds those.
+
+### What was added
+
+- `data_notice` on every brief: one sentence saying which reports the numbers come from and how old they are.
+- `extract_quarterly_facts` (`app/services/xbrl_facts.py`): finds the latest 10-Q in SEC's company-facts payload and takes its balance-sheet values at the quarter end and its year-to-date flows with the same period a year earlier.
+- Four columns on `financial_fact` (migration `0006`): `source_form`, `source_accession`, `source_filed`, `fiscal_period`, so every number says which report it came from. Existing rows were backfilled as annual.
+- `quarterly_sources` (`app/services/brief_sources.py`): balance sheet vs. the fiscal year end, year to date vs. the same period last year, and trailing twelve months, all arithmetic in code, each citing its figures.
+- `POST /companies/{ticker}/financials/ingest` now fetches again each time and replaces the stored figures; the response has `latest_quarter`.
+- The fixture SEC client now includes a Q1 2026 10-Q laid out like a real one.
+
+### Reading order
+
+1. `extract_quarterly_facts` and `_pick_quarterly` in `app/services/xbrl_facts.py`, with the docstring on what a 10-Q contains.
+2. `tests/unit/test_xbrl_quarterly.py`: one test per awkward layout.
+3. `quarterly_sources` and its three helpers in `app/services/brief_sources.py`.
+4. `ingest_financials` in `app/services/financials_service.py`.
+5. `tests/integration/test_brief_endpoint.py`: "a newly filed quarter makes the stored brief stale".
+
+### Concepts introduced
+
+- **Read the real data before designing for it.** The first design came from reading what SEC holds for LEU: a 10-Q repeats the fiscal year end as a comparative balance sheet, lists several periods for each flow (the quarter, the year to date, each with a prior-year twin), and sometimes includes stray older quarter ends. The rules (take the quarter end only; take the *longest* period ending there; match the twin by span within a tolerance) came directly from that.
+- **Trailing twelve months** = last fiscal year + year to date - the same period last year. It is only valid when the year to date begins right after that fiscal year ends, so the code checks the dates (a week of slack for 52/53-week years) and says nothing rather than add periods that do not join up.
+- **Freshness belongs in the cache key.** The stored figures are part of a brief's cache key, so ingesting a new quarter makes the old brief stale by itself, with no flag and no timer.
+- **Refetch vs. cache**: annual figures never change, but a new 10-Q appears every quarter, so "fetch once" became "fetch each time and replace" (one polite request to SEC).
+- **Ordering is behaviour.** The agent sees only the first items of a section, so putting the quarterly lines last had hidden the newest data from it. They now come first.
+
+### Things worth knowing
+
+- **Verified against SEC's own numbers.** For LEU's Q2 2026 10-Q the code gives revenue for H1 of $252.8M against $227.6M, trailing-twelve-month revenue $473.9M, net income $48.5M, and operating cash flow of -$55.0M. All match arithmetic done by hand from the raw payload.
+- **What the new numbers show about LEU:** H1 2026 revenue is up 11%, but net income is down 52% and operating cash flow is negative, against a profitable, cash-generating FY2025. Last year's numbers alone would have missed that.
+- **Only figures are read, not the 10-Q's text.** Risk-factor and MD&A changes since the 10-K are not seen.
+- **A new quarter is noticed only when the financials ingest is run again.** Nothing checks on a schedule.
+- **There is no standalone Q4.** A fiscal year's fourth quarter is not a 10-Q; trailing twelve months covers it implicitly.
+- **Two mutations were tried:** letting trailing twelve months ignore whether the periods join up, and picking the shortest period instead of the longest. Each made the matching test fail.

@@ -28,5 +28,12 @@ class FinancialFact(Base):
     # Java BigDecimal.
     value: Mapped[Decimal] = mapped_column(Numeric(24, 2))
     unit: Mapped[str] = mapped_column(String(10))
+    # Which SEC report the number comes from. Annual figures come from the stored 10-K;
+    # quarterly ones from the latest 10-Q filed after it (a different accession number).
+    # All are attached to the 10-K's `filing` row so they are deleted with it.
+    source_form: Mapped[str] = mapped_column(String(10), default="10-K", server_default="10-K")
+    source_accession: Mapped[str | None] = mapped_column(String(25))
+    source_filed: Mapped[date | None] = mapped_column(Date)  # when SEC received that report
+    fiscal_period: Mapped[str | None] = mapped_column(String(4))  # "FY", "Q1", "Q2", "Q3"
 
     __table_args__ = (UniqueConstraint("filing_id", "metric", "period_end"),)

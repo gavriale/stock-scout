@@ -111,6 +111,12 @@ def _gather(
             )
             sources += [brief_sources.chunk_source(m) for m in matches]
             has_text = bool(matches)
+        if spec.facts or spec.yoy:
+            # Newest first: the latest quarterly report (for the same metrics; every metric
+            # for the year-on-year section) comes before the older annual figures. Empty
+            # when no 10-Q newer than the 10-K is stored. Order matters because a caller
+            # that shows only the first few items (the agent does) must see the newest.
+            sources += brief_sources.quarterly_sources(facts, labels, spec.facts or None)
         fact_list, gaps = brief_sources.fact_sources(facts, spec.facts, labels)
         sources += fact_list
         if spec.yoy:

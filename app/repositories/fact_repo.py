@@ -20,6 +20,10 @@ def replace_facts(db: Session, filing_id: int, facts: list[ExtractedFact]) -> No
             period_end=f.period_end,
             value=f.value,
             unit=f.unit,
+            source_form=f.source_form,
+            source_accession=f.source_accession,
+            source_filed=f.source_filed,
+            fiscal_period=f.fiscal_period,
         )
         for f in facts
     )

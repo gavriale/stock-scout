@@ -13,6 +13,12 @@ version: "v1"
 annual_min_days: 350
 annual_max_days: 380
 
+# The latest quarterly report (10-Q) filed after the 10-K is read as well: its balance
+# sheet at the quarter end, and its year-to-date flows with the same span a year earlier.
+# "Same span" may differ by this many days (52/53-week years, month-end drift).
+quarterly_forms: ["10-Q"]
+period_match_tolerance_days: 15
+
 metrics:
   # --- balance sheet (a value at one date: "instant") ---
   - name: cash

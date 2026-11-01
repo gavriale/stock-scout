@@ -30,3 +30,10 @@ Things worth considering later, out of scope for the current slice plan in
 - Conversation memory: a LangGraph checkpointer keyed by a conversation id.
 - Hosted tracing (LangSmith) as an alternative to the JSON-lines files.
 - Run the agent eval repeatedly and track pass rates per prompt version.
+- Read the latest 10-Q's text as well (its MD&A and risk-factor changes), not only its
+  figures. The ingestion pipeline already handles sections and chunks; it needs a second
+  filing per company and a rule for which one a search should use.
+- A standalone latest quarter (the 3 months alone) next to the year to date, and a
+  quarter-on-quarter comparison. The 10-Q payload already contains these periods.
+- Check for a newly filed quarter on a schedule instead of only when the financials ingest
+  is run.

@@ -20,7 +20,7 @@ from app.services.config_models import BriefConfig
 # Bump when the code that builds sources or prompts changes in a way that
 # would change what a brief says, but nothing above would show it. Forgetting
 # means stale briefs are served until someone refreshes them.
-BRIEF_LOGIC_VERSION = "1"
+BRIEF_LOGIC_VERSION = "2"  # 2: quarterly lines added to the sources
 
 
 def facts_signature(facts: Sequence[FinancialFact]) -> list[list[str]]:
@@ -34,6 +34,9 @@ def facts_signature(facts: Sequence[FinancialFact]) -> list[list[str]]:
             f.period_end.isoformat(),
             str(f.value),
             f.unit,
+            f.source_form or "10-K",
+            f.source_accession or "",
+            f.fiscal_period or "",
         ]
         for f in facts
     ]

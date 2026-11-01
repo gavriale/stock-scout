@@ -51,4 +51,8 @@ class FinancialMetricsConfig(BaseModel):
     version: str
     annual_min_days: int
     annual_max_days: int
+    # Quarterly reports: which SEC forms count, and how closely a period must match
+    # the same period a year earlier (days), for 52/53-week years and odd month ends.
+    quarterly_forms: list[str] = ["10-Q"]
+    period_match_tolerance_days: int = 15
     metrics: list[MetricConfig]
