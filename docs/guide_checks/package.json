@@ -1,0 +1,16 @@
+{
+  "name": "stock-scout-guide-checks",
+  "private": true,
+  "description": "Checks that keep docs/guide.html and the README diagrams correct",
+  "scripts": {
+    "check:render": "node check_render.js ../guide.html",
+    "check:glossary": "node check_glossary.mjs ../guide.html",
+    "check:records": "node check_records.mjs ../guide.html",
+    "check:diagrams": "node check_diagrams.mjs ../../README.md",
+    "check": "npm run check:render && npm run check:glossary && npm run check:records && npm run check:diagrams"
+  },
+  "dependencies": {
+    "jsdom": "^29.1.1",
+    "mermaid": "^11.17.2"
+  }
+}

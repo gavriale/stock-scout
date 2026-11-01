@@ -14,3 +14,5 @@ htmlcov/
 logs/
 # Real filings used for retrieval evaluation (re-downloadable; see app/scripts/fetch_filing_html.py)
 data/eval/real/
+# Node dependencies of the guide checks
+docs/guide_checks/node_modules/

@@ -14,6 +14,12 @@ first if you haven't.
 - Where Python idioms differ from Java/C# (`Depends` DI, Pydantic
   validation, context managers, async, comprehensions), add a short comment
   noting the difference.
+- Every optimization gets an **Optimization record** in `docs/guide.html`, under the
+  tab it belongs to, in the same change: what was optimized, why, how the approach
+  was chosen, why this way and not another, which known issue it solves, the result
+  (say what was *not* measured) and the trade-off. Use AI-engineering terms and add
+  every new term to the guide's Jargon tab. Run `npm run check` in
+  `docs/guide_checks/` after editing the guide.
 - Never fabricate financial data or filing content. Missing data is
   represented as missing, not guessed.
 
