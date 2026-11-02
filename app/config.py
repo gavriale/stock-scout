@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     # decision. Switch to "alpha_vantage" once ALPHA_VANTAGE_API_KEY is set.
     market_data_provider: str = "fixture"
     alpha_vantage_api_key: str | None = None
+    # Alpha Vantage's free key allows about one request a second; stay just over it.
+    alpha_vantage_min_interval_seconds: float = 1.2
 
     # How long a stored fundamentals_snapshot is considered fresh before the
     # screening service fetches a new one from the provider. Keeps us well

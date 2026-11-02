@@ -1,8 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
+from app.clients.market_data import CompanyFundamentals, get_market_data_provider
+from app.clients.market_data.fixture import FixtureMarketDataProvider
 from app.config import settings
+from app.core.exceptions import UpstreamProviderError
+from app.db.base import SessionLocal
 from app.main import app
+from app.models.fundamentals import FundamentalsSnapshot
 from app.scripts.seed_universe import seed_all
 
 client = TestClient(app)
@@ -90,3 +96,42 @@ def test_list_themes_is_paginated() -> None:
     assert body["limit"] == 1
     assert len(body["items"]) == 1
     assert body["total"] >= 6
+
+
+class _FailsFor(FixtureMarketDataProvider):
+    """The fixture provider, except that the named tickers are "out of quota"."""
+
+    def __init__(self, failing: set[str]) -> None:
+        self.failing = failing
+        self.asked: list[str] = []
+
+    async def get_fundamentals(self, symbol: str) -> CompanyFundamentals:
+        self.asked.append(symbol)
+        if symbol in self.failing:
+            raise UpstreamProviderError(f"out of quota for {symbol}")
+        return await super().get_fundamentals(symbol)
+
+
+def test_a_failed_fetch_keeps_the_others_and_the_next_run_asks_only_for_the_missing() -> None:
+    # Start from an empty cache so every company is a cache miss.
+    db = SessionLocal()
+    try:
+        db.execute(delete(FundamentalsSnapshot))
+        db.commit()
+    finally:
+        db.close()
+    flaky = _FailsFor({"LEU"})
+    app.dependency_overrides[get_market_data_provider] = lambda: flaky
+    try:
+        first = client.post("/themes/nuclear-energy/screen", headers=AUTH_HEADERS)
+        assert first.status_code == 502
+        assert "LEU" in first.text and "saved" in first.text
+
+        flaky.asked.clear()
+        flaky.failing.clear()
+        second = client.post("/themes/nuclear-energy/screen", headers=AUTH_HEADERS)
+    finally:
+        app.dependency_overrides.pop(get_market_data_provider, None)
+
+    assert second.status_code == 200
+    assert flaky.asked == ["LEU"]  # the other seven came from the saved snapshots

@@ -399,9 +399,15 @@ How specific failures are handled:
 - The defaults are synthetic. Real runs need `alpha_vantage` and `edgar` with a
   contact email, and have been exercised only lightly (one real 10-K ingestion,
   Planet Labs).
-- The universe is 37 seeded names, not the Russell 2000. Alpha Vantage's free tier
-  is about 8 companies/day, and requests for cache misses are fired concurrently,
-  so the roughly 1 request/second pace is not enforced.
+- The universe is 37 seeded names, not the Russell 2000. Alpha Vantage's free tier is
+  25 requests a day and each company costs 4 (income statement, balance sheet, cash
+  flow, quote), so about 6 companies a day; saved snapshots are reused for
+  `FUNDAMENTALS_CACHE_TTL_HOURS`. Requests are spaced 1.2 s apart across all callers. If
+  the quota runs out mid-theme, the companies already fetched are saved and the screen
+  returns a 502 naming the rest; run it again later to fetch only those. The `OVERVIEW`
+  endpoint is premium, so P/E, EPS, growth and margin are computed from the statements
+  (simple EPS, not diluted), and the company description is empty, so theme keyword
+  matching finds nothing.
 - 10-K only: foreign filers (20-F/40-F) and amendments (10-K/A) are skipped. Only
   the latest 10-K per company is used for text, so year-on-year change comes from XBRL
   figures, not from comparing two filings' text. A 10-Q's text is not read, only its

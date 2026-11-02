@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.clients.market_data.base import CompanyFundamentals, MarketDataProvider
 from app.config import settings
-from app.core.exceptions import ThemeNotFoundError
+from app.core.exceptions import ThemeNotFoundError, UpstreamProviderError
 from app.models.company import Company
 from app.repositories import company_repo, fundamentals_repo, screen_repo, theme_repo
 from app.schemas.screen import ScreenResultOut
@@ -170,12 +170,32 @@ async def _load_fundamentals(
         for i, (company, row) in enumerate(zip(companies, cached_rows, strict=True))
         if row is None
     ]
-    fetched = await asyncio.gather(*(provider.get_fundamentals(c.ticker) for _, c in misses))
-    for (_, company), fundamentals in zip(misses, fetched, strict=True):
-        await run_in_threadpool(
-            fundamentals_repo.create_snapshot, db, company.id, fundamentals, provider.name
+    # return_exceptions=True: one company's failure does not throw away the others' results
+    # (a free key has a daily quota that can run out half-way through a theme).
+    outcomes = await asyncio.gather(
+        *(provider.get_fundamentals(c.ticker) for _, c in misses), return_exceptions=True
+    )
+    fetched_by_index: dict[int, CompanyFundamentals] = {}
+    failed: list[tuple[str, UpstreamProviderError]] = []
+    for (i, company), outcome in zip(misses, outcomes, strict=True):
+        if isinstance(outcome, UpstreamProviderError):
+            failed.append((company.ticker, outcome))
+        elif isinstance(outcome, BaseException):
+            raise outcome  # a bug, not a provider problem: do not hide it
+        else:
+            await run_in_threadpool(
+                fundamentals_repo.create_snapshot, db, company.id, outcome, provider.name
+            )
+            fetched_by_index[i] = outcome
+    if failed:
+        # Keep what was fetched, so the next run asks the provider only for the missing ones.
+        await run_in_threadpool(db.commit)
+        names = ", ".join(ticker for ticker, _ in failed)
+        raise UpstreamProviderError(
+            f"Could not fetch fundamentals for {names}; the {len(fetched_by_index)} fetched are "
+            f"saved and will be reused. Run the screen again later to retry the rest. "
+            f"First error: {failed[0][1]}"
         )
-    fetched_by_index = {i: f for (i, _), f in zip(misses, fetched, strict=True)}
 
     results: list[CompanyFundamentals] = []
     for i, (company, row) in enumerate(zip(companies, cached_rows, strict=True)):
