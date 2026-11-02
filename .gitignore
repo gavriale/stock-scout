@@ -14,5 +14,8 @@ htmlcov/
 logs/
 # Real filings used for retrieval evaluation (re-downloadable; see app/scripts/fetch_filing_html.py)
 data/eval/real/
+# The web UI: dependencies and the built files (rebuilt by `npm run build` / the Docker image)
+frontend/node_modules/
+frontend/dist/
 # Node dependencies of the guide checks
 docs/guide_checks/node_modules/

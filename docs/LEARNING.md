@@ -746,3 +746,33 @@ The brief's passages were weak on a real 10-K, so the retrieval was tuned with e
 - Merging two queries did not beat the best single query, so it was left out of the app.
 - Honest weakness: on SMR the new wording ranks the right passage first but covers fewer different answers than the old one in the top 4. Its Item 7 is only 24 chunks.
 - A **generalisation check**, again: the wording was chosen using two filings and read against a third; the third showed the weakness above, which is why it is written down.
+
+## The web page (Slice 8, step 1)
+
+### What was added
+A browser page at `/ui` where you type a request and the agent runs. It lives in `frontend/` and is
+a black box by design (see the Frontend section of `CLAUDE.md`); what matters for you is how the
+backend serves and supports it.
+
+### Reading order
+1. `app/main.py`: `create_app` mounts the built files with `StaticFiles` when `frontend/dist` exists.
+2. `tests/unit/test_ui_mount.py`: the page loads without a key, the API still needs one, and a
+   missing build just means no `/ui`.
+3. `Dockerfile`: a multi-stage build. Stage one (Node) builds the page, stage two (Python) copies
+   only the output, so the API image has no Node in it.
+4. `docs/FRONTEND.md` for the frontend's pieces.
+
+### Concepts introduced
+- **Static files from the API.** `app.mount("/ui", StaticFiles(...))` attaches a whole sub-application at
+  a path. (Spring Boot comparison: files under `static/` are served automatically; here it is explicit.)
+- **Same origin.** The page and the API share one address, so the browser sends no CORS preflight and
+  nothing needs allow-listing.
+- **Multi-stage Docker builds.** The same idea as building in one CI step and shipping only the artifact.
+- **A dev proxy.** `npm run dev` runs the page on port 5173 and forwards API paths to port 8000, so
+  development looks like production.
+
+### Things worth knowing
+- The page loads without the API key; only its calls to the API carry it. The key is therefore
+  visible to anyone using the page, which is why real authentication comes next.
+- `/agent/ask` blocks until the run finishes. A streaming endpoint is the next backend change if the
+  page should show steps as they happen.

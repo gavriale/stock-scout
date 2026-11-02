@@ -311,3 +311,20 @@ verify it worked.
 3. **Cover a fiscal year that does not end in December.** The adjacency check allows a week between the fiscal year end and the year to date's start. Write a test with a June fiscal year end (a Q1 that runs July to September) and a 52/53-week year, and confirm trailing twelve months still joins up, and that it declines when it should.
    - Files: `tests/unit/test_brief_quarterly_sources.py`.
    - Verify: both cases pass, and breaking `ADJACENT_DAYS` makes one fail.
+
+## The web page (Slice 8, step 1)
+
+1. **Stream the agent's steps.** `/agent/ask` returns only when the run is over. Add
+   `GET /agent/ask/stream` (or a POST that streams) using FastAPI's `StreamingResponse` and
+   server-sent events, emitting one event per tool call as it finishes.
+   - Files: `app/routers/agent.py`, `app/agent/runner.py` (the trace events already exist).
+   - Verify: with the scripted model from `tests/unit/agent_fakes.py`, a test reads the events in order and the last one carries the answer.
+
+2. **Stop the page's wasted runs.** Today closing the tab does not stop a run the server has started.
+   Find where `run_agent` could check whether the client disconnected (`Request.is_disconnected`) and stop between steps.
+   - Files: `app/routers/agent.py`, `app/agent/runner.py`.
+   - Verify: a test cancels the request after the first tool call and asserts no second model call was made.
+
+3. **A rate limit on `/agent/ask`.** Each call spends tokens. Add a simple in-memory limit (for example 5 per minute per key) as a dependency, and return 429 with a message the page already shows.
+   - Files: `app/core/` (a new dependency), `app/routers/agent.py`.
+   - Verify: the sixth call within a minute gets 429, and a different key is unaffected.

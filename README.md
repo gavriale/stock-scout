@@ -185,6 +185,15 @@ $env:DATABASE_URL = "postgresql+psycopg://stockscout:changeme@localhost:5432/sto
 pytest
 ```
 
+## The web page
+
+Open **http://localhost:8000/ui/** (after `docker compose up --build`). Type a request in plain
+words ("Brief me on PL"), and the agent runs: you see its answer, every step it took, and the
+tokens it used. Paste the API key into the page once; it is kept in your browser. The page is in
+`frontend/` (React + TypeScript), and `docs/FRONTEND.md` explains how it fits together. While
+working on it, `cd frontend && npm install && npm run dev` serves it on port 5173 and forwards
+API calls to port 8000.
+
 ## Using it
 
 Every endpoint except `/health` needs the header `X-API-Key` (default
@@ -398,6 +407,8 @@ How specific failures are handled:
   and recent IPOs without a 10-K yet are not supported.
 - The defaults are synthetic. Real runs need `alpha_vantage` or `yfinance`, and `edgar` with a
   contact email. Tests always use the synthetic providers, whatever `.env` says.
+- The web page is a single screen: it waits for the agent's whole answer (up to a minute) and
+  shows its steps afterwards, not as they happen. It sends the shared API key from the browser.
 - `yfinance` reads Yahoo Finance through an unofficial library: no key and no daily quota, but
   it can break or be blocked without notice, and Yahoo's terms limit it to personal use. Fine
   for a tool only its author uses. Both real providers compute P/E, EPS, growth and margin
@@ -475,6 +486,7 @@ separate, paid check (`python -m app.agent.eval`).
 | `docs/RAG.md` | How retrieval works here, the evaluation, and its measured results. |
 | `docs/AGENT.md` | The agent: loop, tools, failure handling, testing, first live run. |
 | `docs/IDEAS.md` | Ideas beyond the current scope. |
+| `docs/FRONTEND.md` | The web page: layout, how it talks to the API, how to run and test it. |
 | `docs/guide.html` | The interactive learning guide (slices, RAG and agent deep-dives, jargon glossary). Open it in a browser; checks are in `docs/guide_checks/`. |
 | `kickoff_prompt.md` | The original project brief. |
 

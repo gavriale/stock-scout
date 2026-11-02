@@ -34,6 +34,17 @@ first if you haven't.
 - Every external call (SEC, market data, LLM) goes through a client class
   in `app/clients/`, so it can be mocked in tests.
 
+## Frontend
+
+- `frontend/` is a React + TypeScript + Vite web page, served by the API at `/ui`. The owner
+  does not read or maintain it: it is built and kept working by Claude, so it follows
+  mainstream conventions, has tests (`npm test`) and `docs/FRONTEND.md` says how it fits
+  together. The Python code above is still the teaching codebase; this rule is only about
+  `frontend/`.
+- It calls the existing API (same origin, `X-API-Key` header). It never holds logic the
+  backend should own.
+- After a change: `npm run typecheck`, `npm test`, `npm run build` in `frontend/`.
+
 ## Commands
 
 - `docker compose up --build` — run the full stack
@@ -42,6 +53,8 @@ first if you haven't.
 - `docker compose exec api python -m app.scripts.seed_universe` — seed
   themes + companies from `data/themes/` and `data/universe/` (idempotent)
 - `ruff check .` / `mypy app` / `pytest`
+- `cd frontend && npm install && npm run dev` — the web page on http://localhost:5173/ui/ with the
+  API proxied from port 8000; `npm test`, `npm run build` (the Docker image builds it itself)
 - Running `pytest`/`alembic` from the host instead of in Docker? Override
   `DATABASE_URL` to use `localhost` instead of `db` (see README).
 
