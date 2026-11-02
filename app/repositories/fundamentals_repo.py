@@ -8,10 +8,12 @@ from app.models.fundamentals import FundamentalsSnapshot
 
 
 def get_fresh_snapshots(
-    db: Session, company_ids: list[int], not_before: datetime
+    db: Session, company_ids: list[int], not_before: datetime, source: str
 ) -> dict[int, FundamentalsSnapshot]:
     """Most recent *fresh* (fetched_at >= not_before) snapshot per company,
-    for every id in `company_ids`, in one query.
+    for every id in `company_ids`, in one query. Only snapshots from `source` (the provider's
+    name) count: after switching providers, rows saved by the old one (say synthetic fixture
+    data) must never be served as if the new one had fetched them.
 
     This is the whole caching layer: the screening service only calls the
     real provider for a company missing from the returned dict, which
@@ -36,6 +38,7 @@ def get_fresh_snapshots(
         .where(
             FundamentalsSnapshot.company_id.in_(company_ids),
             FundamentalsSnapshot.fetched_at >= not_before,
+            FundamentalsSnapshot.source == source,
         )
         .group_by(FundamentalsSnapshot.company_id)
         .subquery()

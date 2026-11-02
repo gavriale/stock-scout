@@ -63,6 +63,14 @@ def _score_simple(value: Decimal | None, cfg: ScoringComponentConfig) -> float:
     return _normalize(float(value), cfg.good, cfg.poor)
 
 
+def _score_debt(value: Decimal | None, cfg: ScoringComponentConfig) -> float:
+    # Lower debt-to-equity is better, so a NEGATIVE ratio would score as the best of all. It means
+    # negative equity (liabilities exceed assets), the opposite of a healthy balance sheet.
+    if value is not None and value < 0:
+        return 0.0
+    return _score_simple(value, cfg)
+
+
 def _score_cash_runway(
     cash: Decimal | None, cash_burn_quarterly: Decimal | None, cfg: ScoringComponentConfig
 ) -> float:
@@ -95,6 +103,8 @@ def _reason_margin(value: Decimal | None, score: float) -> str:
 def _reason_debt(value: Decimal | None, score: float) -> str:
     if value is None:
         return "debt-to-equity: unknown -- 0/100"
+    if value < 0:
+        return f"debt-to-equity {float(value):.2f}: negative equity (debts exceed assets) -- 0/100"
     return f"debt-to-equity {float(value):.2f} -- {score:.0f}/100"
 
 
@@ -116,7 +126,7 @@ def score_company(fundamentals: CompanyFundamentals, config: ScoringConfig) -> S
     pe_score = _score_pe_ratio(fundamentals.pe_ratio, c["pe_ratio"])
     growth_score = _score_simple(fundamentals.revenue_growth_yoy, c["revenue_growth_yoy"])
     margin_score = _score_simple(fundamentals.gross_margin, c["gross_margin"])
-    debt_score = _score_simple(fundamentals.debt_to_equity, c["debt_to_equity"])
+    debt_score = _score_debt(fundamentals.debt_to_equity, c["debt_to_equity"])
     runway_score = _score_cash_runway(
         fundamentals.cash, fundamentals.cash_burn_quarterly, c["cash_runway_quarters"]
     )
@@ -161,7 +171,7 @@ async def _load_fundamentals(
 
     company_ids = [c.id for c in companies]
     fresh_by_company_id = await run_in_threadpool(
-        fundamentals_repo.get_fresh_snapshots, db, company_ids, not_before
+        fundamentals_repo.get_fresh_snapshots, db, company_ids, not_before, provider.name
     )
     cached_rows = [fresh_by_company_id.get(c.id) for c in companies]
 

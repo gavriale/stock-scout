@@ -8,6 +8,8 @@ alembic>=1.14,<2
 psycopg[binary]>=3.2,<4
 pgvector>=0.3.6,<0.4
 httpx>=0.27,<0.28
+# Market data from Yahoo Finance (unofficial; see app/clients/market_data/yahoo_finance.py).
+yfinance>=1.7,<2
 pyyaml>=6.0,<7
 # Local embedding model runtime (brief: no extra API key). Pulls in PyTorch,
 # which is large; the extra index below makes Linux (Docker/CI) installs

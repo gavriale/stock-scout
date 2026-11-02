@@ -14,7 +14,14 @@ extend-exclude = ["alembic/versions"]
 # These libraries ship no type stubs (sentence-transformers is also imported
 # lazily), so mypy is told to treat them as untyped rather than fail.
 [[tool.mypy.overrides]]
-module = ["sentence_transformers", "sentence_transformers.*", "pgvector", "pgvector.*"]
+module = [
+    "sentence_transformers",
+    "sentence_transformers.*",
+    "pgvector",
+    "pgvector.*",
+    "yfinance",
+    "pandas",
+]
 ignore_missing_imports = true
 
 [tool.ruff.lint]

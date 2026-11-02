@@ -98,6 +98,16 @@ def test_list_themes_is_paginated() -> None:
     assert body["total"] >= 6
 
 
+def _delete_snapshots(source: str) -> None:
+    """Only the snapshots a given provider saved: never touch another provider's (real) rows."""
+    db = SessionLocal()
+    try:
+        db.execute(delete(FundamentalsSnapshot).where(FundamentalsSnapshot.source == source))
+        db.commit()
+    finally:
+        db.close()
+
+
 class _FailsFor(FixtureMarketDataProvider):
     """The fixture provider, except that the named tickers are "out of quota"."""
 
@@ -113,13 +123,7 @@ class _FailsFor(FixtureMarketDataProvider):
 
 
 def test_a_failed_fetch_keeps_the_others_and_the_next_run_asks_only_for_the_missing() -> None:
-    # Start from an empty cache so every company is a cache miss.
-    db = SessionLocal()
-    try:
-        db.execute(delete(FundamentalsSnapshot))
-        db.commit()
-    finally:
-        db.close()
+    _delete_snapshots("fixture")  # an empty cache, so every company is a cache miss
     flaky = _FailsFor({"LEU"})
     app.dependency_overrides[get_market_data_provider] = lambda: flaky
     try:
@@ -135,3 +139,29 @@ def test_a_failed_fetch_keeps_the_others_and_the_next_run_asks_only_for_the_miss
 
     assert second.status_code == 200
     assert flaky.asked == ["LEU"]  # the other seven came from the saved snapshots
+
+
+def test_snapshots_saved_by_another_provider_are_not_reused() -> None:
+    # Whatever the fixture provider saved must not satisfy a screen run by a different provider.
+    class _OtherProvider(FixtureMarketDataProvider):
+        name = "other"
+
+        def __init__(self) -> None:
+            self.asked: list[str] = []
+
+        async def get_fundamentals(self, symbol: str) -> CompanyFundamentals:
+            self.asked.append(symbol)
+            return await super().get_fundamentals(symbol)
+
+    _delete_snapshots("other")
+    client.post("/themes/nuclear-energy/screen", headers=AUTH_HEADERS)  # fixture rows now saved
+    other = _OtherProvider()
+    app.dependency_overrides[get_market_data_provider] = lambda: other
+    try:
+        response = client.post("/themes/nuclear-energy/screen", headers=AUTH_HEADERS)
+    finally:
+        app.dependency_overrides.pop(get_market_data_provider, None)
+        _delete_snapshots("other")  # leave no rows behind for the next run to find fresh
+
+    assert response.status_code == 200
+    assert len(other.asked) == 8  # every company fetched again; none came from the fixture rows

@@ -21,11 +21,14 @@ class Settings(BaseSettings):
 
     # "fixture" (default) uses synthetic test data, no network calls, no key
     # required -- the default for local dev per the free-tier scoping
-    # decision. Switch to "alpha_vantage" once ALPHA_VANTAGE_API_KEY is set.
+    # decision. "alpha_vantage" needs ALPHA_VANTAGE_API_KEY (free tier: about 6 companies a
+    # day); "yfinance" needs no key but is unofficial (see yahoo_finance.py).
     market_data_provider: str = "fixture"
     alpha_vantage_api_key: str | None = None
     # Alpha Vantage's free key allows about one request a second; stay just over it.
     alpha_vantage_min_interval_seconds: float = 1.2
+    # Yahoo Finance has no published quota, but hammering it gets an address blocked; go gently.
+    yfinance_min_interval_seconds: float = 0.5
 
     # How long a stored fundamentals_snapshot is considered fresh before the
     # screening service fetches a new one from the provider. Keeps us well

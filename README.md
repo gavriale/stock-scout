@@ -275,7 +275,7 @@ secret lives in YAML instead, so changing it is a data change, not a code change
 |---|---|---|
 | `DATABASE_URL` | none (required) | Postgres connection string. |
 | `API_KEY` | `dev-local-key` | Shared secret for the `X-API-Key` header. **Change it.** |
-| `MARKET_DATA_PROVIDER` | `fixture` | `fixture` (synthetic) or `alpha_vantage` (needs `ALPHA_VANTAGE_API_KEY`). |
+| `MARKET_DATA_PROVIDER` | `fixture` | `fixture` (synthetic), `alpha_vantage` (needs `ALPHA_VANTAGE_API_KEY`) or `yfinance` (no key; unofficial). |
 | `SEC_PROVIDER` | `fixture` | `fixture` (synthetic 10-K) or `edgar` (needs `SEC_CONTACT_EMAIL`). |
 | `EMBEDDING_PROVIDER` | `fake` | `fake` (word hashes) or `local` (real `bge-small`, ~130MB download). |
 | `CHUNK_MAX_CHARS` | `1500` | Target maximum characters per stored chunk. |
@@ -396,9 +396,13 @@ How specific failures are handled:
 - The filing parser fails on some real 10-Ks: it finds no sections in Intel's and only a
   5,000-character fragment of Item 7 in Microsoft's. Foreign filers (20-F: Nebius, Nokia, POET)
   and recent IPOs without a 10-K yet are not supported.
-- The defaults are synthetic. Real runs need `alpha_vantage` and `edgar` with a
-  contact email, and have been exercised only lightly (one real 10-K ingestion,
-  Planet Labs).
+- The defaults are synthetic. Real runs need `alpha_vantage` or `yfinance`, and `edgar` with a
+  contact email. Tests always use the synthetic providers, whatever `.env` says.
+- `yfinance` reads Yahoo Finance through an unofficial library: no key and no daily quota, but
+  it can break or be blocked without notice, and Yahoo's terms limit it to personal use. Fine
+  for a tool only its author uses. Both real providers compute P/E, EPS, growth and margin
+  from the quarterly statements with the same code (`statements.py`); the company
+  description is empty for both, so theme keyword matching finds nothing.
 - The universe is 37 seeded names, not the Russell 2000. Alpha Vantage's free tier is
   25 requests a day and each company costs 4 (income statement, balance sheet, cash
   flow, quote), so about 6 companies a day; saved snapshots are reused for
@@ -406,8 +410,7 @@ How specific failures are handled:
   the quota runs out mid-theme, the companies already fetched are saved and the screen
   returns a 502 naming the rest; run it again later to fetch only those. The `OVERVIEW`
   endpoint is premium, so P/E, EPS, growth and margin are computed from the statements
-  (simple EPS, not diluted), and the company description is empty, so theme keyword
-  matching finds nothing.
+  (simple EPS, not diluted).
 - 10-K only: foreign filers (20-F/40-F) and amendments (10-K/A) are skipped. Only
   the latest 10-K per company is used for text, so year-on-year change comes from XBRL
   figures, not from comparing two filings' text. A 10-Q's text is not read, only its

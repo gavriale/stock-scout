@@ -173,12 +173,12 @@ def test_a_missing_key_is_reported_before_any_request() -> None:
 
 
 def test_concurrent_callers_are_spaced_at_least_the_minimum_interval_apart() -> None:
-    AlphaVantageMarketDataProvider._next_slot = 0.0
+    AlphaVantageMarketDataProvider._pacer.reset()
     provider = AlphaVantageMarketDataProvider(api_key="k", min_interval_seconds=0.05)
     times: list[float] = []
 
     async def one() -> None:
-        await provider._wait_for_turn()
+        await provider._pacer.wait(0.05)
         times.append(time.monotonic())
 
     async def three_at_once() -> None:
@@ -187,6 +187,8 @@ def test_concurrent_callers_are_spaced_at_least_the_minimum_interval_apart() -> 
     asyncio.run(three_at_once())
 
     times.sort()
-    assert times[1] - times[0] >= 0.045
-    assert times[2] - times[1] >= 0.045
-    AlphaVantageMarketDataProvider._next_slot = 0.0
+    # Asked for 0.05 s apart; Windows timers tick every ~15 ms, so allow some slack. Unpaced,
+    # the three calls would land within a millisecond of each other.
+    assert times[1] - times[0] >= 0.03
+    assert times[2] - times[1] >= 0.03
+    AlphaVantageMarketDataProvider._pacer.reset()

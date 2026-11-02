@@ -106,3 +106,14 @@ def test_cash_runway_unknown_when_burning_but_cash_not_reported() -> None:
     outcome = score_company(fundamentals, _CONFIG)
 
     assert any("unknown" in r for r in outcome.reasons)
+
+
+def test_negative_equity_scores_zero_on_debt_not_the_best_score() -> None:
+    """Debt-to-equity -3.4 means liabilities exceed assets. Lower is better, so a naive scorer
+    would give it full marks; it must score 0 and say why."""
+    outcome = score_company(_fundamentals(debt_to_equity=Decimal("-3.4")), _CONFIG)
+
+    debt_line = next(r for r in outcome.reasons if r.startswith("debt-to-equity"))
+    assert "negative equity" in debt_line and "0/100" in debt_line
+    healthy = score_company(_fundamentals(debt_to_equity=Decimal("0.1")), _CONFIG)
+    assert healthy.score > outcome.score
