@@ -63,8 +63,22 @@ companies:
     html: data/eval/real/nflx_10k.html
     good_if_any: ["Revenues for the year ended December 31, 2025 increased 16% as compared to the year ended December 31, 2024, primarily due to the growth in memberships"]
 
-# Keyword queries to try. Generic words a 10-K uses to explain revenue; nothing company-specific.
+# Keyword searches to try. Generic words a 10-K uses to explain revenue; nothing company-specific.
+# `terms` are words or phrases (a phrase must appear in order, next to each other);
+# `fold_plurals` treats "revenues" and "revenue" as the same word.
+# The vector query this section used before keyword search; the baseline everything is compared with.
+vector_query: Revenue from the segment was million for the year ended compared with the prior year, an increase or decrease of percent
+
 keywords:
-  changed: revenue revenues increased decreased
-  driven: increase decrease in revenue primarily driven attributable due
-  both: revenue revenues increased decreased increase decrease primarily driven attributable due
+  words:
+    terms: [revenue, revenues, increased, decreased]
+    fold_plurals: false
+  words_folded:
+    terms: [revenue, increased, decreased]
+    fold_plurals: true
+  phrases:
+    terms: [revenue increased, revenue decreased, increase in revenue, decrease in revenue]
+    fold_plurals: true
+  phrases_and_words:
+    terms: [revenue increased, revenue decreased, increase in revenue, decrease in revenue, revenue, increased, decreased]
+    fold_plurals: true

@@ -141,3 +141,42 @@ operating activities was $51.0 million. The net increase was primarily attributa
 new wording covers 1 of 3 different answers where the old wording covered 3 of 3. SMR's Item 7 is
 so short that almost any query lands near the answers, so this is a smaller worry than the large
 gains on the other two. Three companies are still few.
+
+### Round 2: "revenue drivers" on 12 filings (keyword search)
+
+The first Claude brief for Planet Labs (PL) had an empty Revenue drivers section. The paragraph
+that states the driver ("The increase in revenue was primarily driven by a $64.0 million increase
+in the defense and intelligence vertical") is in the stored filing, whole, but ranked 7th and the
+section keeps 3. Look-alike paragraphs about other costs took the top three.
+
+The wording above had been tuned on three filings. A new eval, `data/eval/real_revenue_section.yaml`,
+holds **12 real 10-Ks** (LEU, BWXT, SMR, PL, IonQ, UiPath, Rocket Lab, Alphabet, Walmart, Vertex,
+Caterpillar, Netflix), one answer sentence each, split 6 tune / 6 holdout before any result was
+seen. `python -m app.scripts.tune_hybrid` compares the searches (needs `fetch_filing_html` first).
+Intel and Microsoft were dropped: the parser finds no sections in Intel's 10-K and only a
+5,000-character fragment of Microsoft's Item 7 (a parser bug, see Known limitations).
+
+| Search (1,500-character chunks) | Right paragraph in top 3 | Tune | Holdout |
+|---|---|---|---|
+| Vector, the wording adopted earlier | **4 of 12** | 2/6 | 2/6 |
+| Vector merged with keywords (reciprocal rank fusion) | 5 to 10 of 12 | 4/6-5/6 | 2/6-5/6 |
+| Keyword words only | 10 of 12 | 5/6 | 5/6 |
+| Keyword phrases only | 9 of 12 | 5/6 | 4/6 |
+| **Keyword phrases + words, plurals folded (adopted)** | **10 of 12** | 5/6 | 5/6 |
+
+**Adopted:** `revenue_drivers` in `config/brief.yaml` now has `keywords` instead of `query`. The
+section ranks the Item 7 chunks with BM25 (`app/services/keyword_rank.py`) and keeps the top 3.
+Four keyword variants tied on the tune group; the tie was broken by the sum of ranks on the tune
+group only (decided before looking at holdout). On the stored PL filing the paragraph that states
+the driver is now the first passage returned.
+
+**What did not hold up:** 3,000-character chunks looked like the fix on four companies; on twelve
+no search tried at that size passed more than 8. The best merge of vector and keyword ranking
+(vector + phrases) tied keyword alone at 10 of 12 with one miss at rank 16, so the simpler
+keyword-only form was kept.
+
+**Caveats:** one answer sentence per company; the keyword terms were written after reading the
+LEU, BWXT, SMR and PL paragraphs, so holdout is a fair check but not blind; only this section was
+tested (business summary and risks ask about meaning and probably still suit vector search); the
+two misses sit at rank 4 and word revenue as "sales"; and retrieving the right paragraph is not
+the same as Claude writing a good brief from it, which has not been re-run for PL.

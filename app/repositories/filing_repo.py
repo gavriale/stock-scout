@@ -90,6 +90,17 @@ def create_filing_with_chunks(
     return filing
 
 
+def get_chunks(
+    db: Session, *, filing_id: int, section_item: str | None = None
+) -> list[FilingChunk]:
+    """Every chunk of one filing (or of one Item of it), in reading order. Used by keyword search,
+    which ranks the chunks itself instead of asking pgvector."""
+    stmt = select(FilingChunk).where(FilingChunk.filing_id == filing_id)
+    if section_item is not None:
+        stmt = stmt.where(FilingChunk.section_item == section_item)
+    return list(db.execute(stmt.order_by(FilingChunk.chunk_index)).scalars())
+
+
 def search_chunks(
     db: Session,
     *,

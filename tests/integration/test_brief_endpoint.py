@@ -17,7 +17,7 @@ from app.config import settings
 from app.db.base import SessionLocal
 from app.main import app
 from app.models.brief import Brief
-from app.models.filing import Filing
+from app.models.filing import Filing, FilingChunk
 from app.repositories import company_repo, filing_repo
 from app.scripts.seed_universe import seed_all
 
@@ -121,6 +121,33 @@ def test_every_statement_carries_a_citation_from_the_right_place(active_tickers:
         citations = [c for i in section(body, section_id)["items"] for c in i["citations"]]
         assert {c["section_item"] for c in citations} == {item_key}
         assert all(c["kind"] == "filing_chunk" and c["chunk_id"] for c in citations)
+
+
+def test_revenue_drivers_passages_come_from_item_7_and_contain_a_keyword(
+    active_tickers: list[str],
+) -> None:
+    # This section uses keyword search (config/brief.yaml `keywords`), not vector search, so every
+    # passage it returns must actually contain one of the words it searched for.
+    ticker = active_tickers[0]
+    ingest(ticker, financials=True)
+
+    body = brief(ticker).json()
+
+    passages = [
+        c
+        for i in section(body, "revenue_drivers")["items"]
+        for c in i["citations"]
+        if c["kind"] == "filing_chunk"
+    ]
+    assert passages
+    assert {c["section_item"] for c in passages} == {"7"}
+    db = SessionLocal()
+    try:
+        for c in passages:
+            text = db.get(FilingChunk, c["chunk_id"]).text.lower()  # type: ignore[union-attr]
+            assert any(word in text for word in ("revenue", "increase", "decrease"))
+    finally:
+        db.close()
 
 
 def test_numbers_come_from_xbrl_and_year_on_year_change_is_computed(

@@ -25,9 +25,17 @@ sections:
   - id: revenue_drivers
     title: Revenue drivers
     instruction: Explain what drove revenue in the latest fiscal year, using only what the sources state.
-    # Tuned on a real filing (docs/RAG.md): written the way a 10-K's own results paragraph reads,
-    # because passages are matched by similarity to how they are worded.
-    query: Revenue from the segment was million for the year ended compared with the prior year, an increase or decrease of percent
+    # Keyword search, not vector search (docs/RAG.md): on 12 real 10-Ks the right paragraph was in
+    # the top 3 for 10 with these phrases, against 4 for the earlier vector query. A phrase only
+    # matches words that sit next to each other; plurals are folded.
+    keywords:
+      - revenue increased
+      - revenue decreased
+      - increase in revenue
+      - decrease in revenue
+      - revenue
+      - increased
+      - decreased
     section_item: "7"
     top_k: 3
     facts: [revenue]

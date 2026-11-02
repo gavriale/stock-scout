@@ -29,12 +29,18 @@ class Company(BaseModel):
     good_if_any: list[str]
 
 
+class KeywordSearch(BaseModel):
+    terms: list[str]
+    fold_plurals: bool
+
+
 class HybridEval(BaseModel):
     version: str
     section: str
     item: str
     companies: dict[str, Company]
-    keywords: dict[str, str]
+    vector_query: str
+    keywords: dict[str, KeywordSearch]
 
 
 def main() -> None:
@@ -67,11 +73,11 @@ def main() -> None:
         cells = "".join(f"{cell(ranks[n], top_k):>8}" for n in names)
         print(f"  {label:<28}{cells}   {counts['tune']:>4}  {counts['holdout']:>7}")
 
-    vector = {n: ranking(config.query or "", indexes[n], embedder) for n in names}
+    vector = {n: ranking(spec.vector_query, indexes[n], embedder) for n in names}
     show("vector (current query)", vector)
-    for label, words in spec.keywords.items():
+    for label, search in spec.keywords.items():
         texts = {n: [c.text for c in indexes[n].chunks] for n in names}
-        keyword = {n: bm25_rank(words, texts[n]) for n in names}
+        keyword = {n: bm25_rank(search.terms, texts[n], search.fold_plurals) for n in names}
         show(f"keyword: {label}", keyword)
         show(f"hybrid:  vector + {label}", {n: fuse([vector[n], keyword[n]]) for n in names})
 

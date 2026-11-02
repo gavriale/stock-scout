@@ -34,7 +34,11 @@ class BriefSectionConfig(BaseModel):
     id: str
     title: str
     instruction: str  # what an LLM is asked to write; unused in extractive mode
-    query: str | None = None  # embedded and searched in the stored 10-K
+    query: str | None = None  # embedded and searched in the stored 10-K (vector search)
+    # Keyword search instead of vector search: words or phrases ranked with BM25 over the Item's
+    # chunks. Use it where the 10-K words the answer predictably ("revenue increased"). When
+    # set, `query` is not used.
+    keywords: list[str] = []
     section_item: str | None = None  # restrict the search to one Item, e.g. "1A"
     top_k: int = 3
     facts: list[str] = []  # metric names (config/financial_metrics.yaml) to include

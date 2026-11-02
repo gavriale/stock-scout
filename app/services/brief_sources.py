@@ -12,8 +12,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from app.models.filing import FilingChunk
 from app.models.financial_fact import FinancialFact
-from app.repositories.filing_repo import ChunkMatch
 
 EXCERPT_CHARS = 240
 
@@ -41,8 +41,7 @@ class Source:
     citations: tuple[Citation, ...]
 
 
-def chunk_source(match: ChunkMatch) -> Source:
-    chunk = match.chunk
+def chunk_source(chunk: FilingChunk) -> Source:
     citation = Citation(
         kind="filing_chunk",
         label=f"Item {chunk.section_item} {chunk.section_name}, chunk {chunk.chunk_index}",

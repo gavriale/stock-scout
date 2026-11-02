@@ -9,10 +9,17 @@ from starlette.concurrency import run_in_threadpool
 from app.clients.embeddings import EmbeddingProvider
 from app.clients.llm import LlmClient
 from app.models.company import Company
-from app.models.filing import Filing
+from app.models.filing import Filing, FilingChunk
 from app.models.financial_fact import FinancialFact
 from app.repositories import brief_repo, fact_repo, filing_repo
-from app.services import brief_cache, brief_llm, brief_sources, data_notice, filing_service
+from app.services import (
+    brief_cache,
+    brief_llm,
+    brief_sources,
+    data_notice,
+    filing_service,
+    keyword_rank,
+)
 from app.services.brief_sources import Citation, Source
 from app.services.config_loader import load_brief_config, load_financial_metrics_config
 from app.services.config_models import BriefSectionConfig
@@ -87,6 +94,28 @@ def _prepare(
     return company, filing, fact_repo.get_for_filing(db, filing.id)
 
 
+def _find_chunks(
+    db: Session, embedder: EmbeddingProvider, filing: Filing, spec: BriefSectionConfig
+) -> list[FilingChunk]:
+    """The section's passages: by keywords if the section sets them, else by vector similarity."""
+    if spec.keywords:
+        chunks = filing_repo.get_chunks(db, filing_id=filing.id, section_item=spec.section_item)
+        # Plurals folded: 10-Ks write both "revenue increased" and "revenues increased".
+        order = keyword_rank.bm25_rank(spec.keywords, [c.text for c in chunks], fold_plurals=True)
+        return [chunks[i] for i in order[: spec.top_k]]
+    if spec.query:
+        vector = embedder.embed([spec.query])[0]
+        matches = filing_repo.search_chunks(
+            db,
+            filing_id=filing.id,
+            query_embedding=vector,
+            limit=spec.top_k,
+            section_item=spec.section_item,
+        )
+        return [m.chunk for m in matches]
+    return []
+
+
 def _gather(
     db: Session, embedder: EmbeddingProvider, filing: Filing, facts: list[FinancialFact]
 ) -> list[_Gathered]:
@@ -100,17 +129,9 @@ def _gather(
     for spec in load_brief_config().sections:
         sources: list[Source] = []
         has_text = False
-        if spec.query:
-            vector = embedder.embed([spec.query])[0]
-            matches = filing_repo.search_chunks(
-                db,
-                filing_id=filing.id,
-                query_embedding=vector,
-                limit=spec.top_k,
-                section_item=spec.section_item,
-            )
-            sources += [brief_sources.chunk_source(m) for m in matches]
-            has_text = bool(matches)
+        found = _find_chunks(db, embedder, filing, spec)
+        sources += [brief_sources.chunk_source(c) for c in found]
+        has_text = bool(found)
         if spec.facts or spec.yoy:
             # Newest first: the latest quarterly report (for the same metrics; every metric
             # for the year-on-year section) comes before the older annual figures. Empty

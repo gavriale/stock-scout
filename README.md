@@ -393,6 +393,9 @@ How specific failures are handled:
 ## Known limitations
 
 **Data**
+- The filing parser fails on some real 10-Ks: it finds no sections in Intel's and only a
+  5,000-character fragment of Item 7 in Microsoft's. Foreign filers (20-F: Nebius, Nokia, POET)
+  and recent IPOs without a 10-K yet are not supported.
 - The defaults are synthetic. Real runs need `alpha_vantage` and `edgar` with a
   contact email, and have been exercised only lightly (one real 10-K ingestion,
   Planet Labs).
