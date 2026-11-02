@@ -5,7 +5,7 @@
 For each company prints the rank of the first right passage (1 = best; OK = within top_k; - = not
 found) for: the section's current vector query alone, each keyword query alone, and the vector
 ranking fused with each keyword ranking. A change is only worth adopting if it works on every
-company, and `works on all?` says so.
+company; the last two columns count passes in the tune and holdout groups.
 """
 
 import argparse
@@ -24,6 +24,7 @@ EVAL_PATH = Path("data/eval/real_revenue_section.yaml")
 
 
 class Company(BaseModel):
+    split: str  # "tune" or "holdout"
     html: str
     good_if_any: list[str]
 
@@ -52,15 +53,19 @@ def main() -> None:
     }
     names = list(spec.companies)
     print(f"section {spec.section}, Item {spec.item}, chunks of {args.chunk_size}, top_k={top_k}")
-    print(f"  {'search':<28}" + "".join(f"{n:>8}" for n in names) + "   works on all?")
+    print(f"  {'search':<28}" + "".join(f"{n:>8}" for n in names) + "   tune  holdout")
 
     def show(label: str, orders: dict[str, list[int]]) -> None:
         ranks = {
             n: first_right(orders[n], indexes[n], spec.companies[n].good_if_any) for n in names
         }
-        ok = all(r is not None and r <= top_k for r in ranks.values())
+        passed = {n: (r := ranks[n]) is not None and r <= top_k for n in names}
+        counts = {}
+        for split in ("tune", "holdout"):
+            members = [n for n in names if spec.companies[n].split == split]
+            counts[split] = f"{sum(passed[n] for n in members)}/{len(members)}"
         cells = "".join(f"{cell(ranks[n], top_k):>8}" for n in names)
-        print(f"  {label:<28}{cells}   {'YES' if ok else ''}")
+        print(f"  {label:<28}{cells}   {counts['tune']:>4}  {counts['holdout']:>7}")
 
     vector = {n: ranking(config.query or "", indexes[n], embedder) for n in names}
     show("vector (current query)", vector)
