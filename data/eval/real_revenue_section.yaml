@@ -1,0 +1,29 @@
+# Eval for ONE brief section, "revenue drivers", across four real 10-Ks, for hybrid search.
+# Used by `python -m app.scripts.tune_hybrid` (needs the filings; see fetch_filing_html).
+#
+# `good_if_any` are phrases copied from each company's own Item 7, where it says what drove
+# revenue. A search "succeeds" if a chunk containing one is within the section's top_k.
+# PL is the case that failed in the first Claude brief: its revenue paragraph ranked 7th.
+version: "v1"
+section: revenue_drivers
+item: "7"
+
+companies:
+  leu:
+    html: data/eval/real/leu_10k.html
+    good_if_any: ["Uranium revenue decreased $55.6 million (or 54%) while SWU revenue increased"]
+  bwxt:
+    html: data/eval/real/bwxt_10k.html
+    good_if_any: ["Consolidated revenues increased 18.3%"]
+  smr:
+    html: data/eval/real/smr_10k.html
+    good_if_any: ["The decrease in Revenue was primarily due to a reduction in revenue recognized"]
+  pl:
+    html: data/eval/real/pl_10k.html
+    good_if_any: ["The increase in revenue was primarily driven by"]
+
+# Keyword queries to try. Generic words a 10-K uses to explain revenue; nothing company-specific.
+keywords:
+  changed: revenue revenues increased decreased
+  driven: increase decrease in revenue primarily driven attributable due
+  both: revenue revenues increased decreased increase decrease primarily driven attributable due

@@ -24,10 +24,10 @@ from app.clients.embeddings.sentence_transformer import SentenceTransformerEmbed
 from app.scripts.tune_retrieval import CachingEmbedder
 from app.services.config_loader import load_brief_config
 from app.services.filing_parser import html_to_text, split_sections
+from app.services.keyword_rank import fuse
 from app.services.retrieval_eval import EvalChunk, build_chunks
 
 SECTION_PATH = Path("data/eval/real_changes_section.yaml")
-RRF_K = 60  # the usual constant in reciprocal rank fusion; it only softens the first ranks
 
 
 class Company(BaseModel):
@@ -60,15 +60,6 @@ def ranking(query: str, indexed: Indexed, embedder: EmbeddingProvider) -> list[i
     q = embedder.embed([query])[0]
     scores = [sum(a * b for a, b in zip(q, v, strict=True)) for v in indexed.vectors]
     return sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
-
-
-def fuse(rankings: list[list[int]]) -> list[int]:
-    """Reciprocal rank fusion: score = sum of 1/(k + rank) over the rankings."""
-    score: dict[int, float] = {}
-    for order in rankings:
-        for rank, position in enumerate(order, start=1):
-            score[position] = score.get(position, 0.0) + 1.0 / (RRF_K + rank)
-    return sorted(score, key=lambda p: score[p], reverse=True)
 
 
 def first_right(order: list[int], indexed: Indexed, phrases: list[str]) -> int | None:
