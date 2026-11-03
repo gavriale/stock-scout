@@ -187,10 +187,13 @@ pytest
 
 ## The web page
 
-Open **http://localhost:8000/ui/** (after `docker compose up --build`). Paste the API key once; it
-is kept in your browser. Two things to do:
+Open **http://localhost:8000/ui/** (after `docker compose up --build`). The layout is a left
+sidebar (Dashboard, Briefs, Ask the agent, Settings) with a search box on top (Ctrl K jumps to a
+company's brief). Put the API key in Settings once; it is kept in your browser.
 
-- **Get a brief.** Type or pick a ticker. A brief that is already stored opens at once and costs
+- **Dashboard.** Companies tracked, how many pass the screen, how many briefs are stored, the
+  highest scores, and a card per theme whose tickers open that company's brief.
+- **Get a brief** (Briefs). Type or pick a ticker. A brief that is already stored opens at once and costs
   nothing. If none is stored, the page lists what building one involves (screen, download the
   10-K, fetch the figures, write the brief) and the model tokens it will use, and waits for you to
   click Build. Nothing is spent before that click. This path does not use the agent.

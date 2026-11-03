@@ -11,13 +11,18 @@ here so the pieces are findable.
 | File | Role |
 |---|---|
 | `frontend/src/api.ts` | The only place that calls the backend. Types mirror `app/schemas/agent.py`; turns HTTP failures into short messages. |
-| `frontend/src/App.tsx` | The screen: the shared API key, then the two panels below. |
+| `frontend/src/App.tsx` | The shell: top bar (brand, ticker search, API docs link), left sidebar, and the page for the current route. |
+| `frontend/src/nav.ts` | Pages are addressed by the URL hash (`#/`, `#/briefs`, `#/briefs/PL`, `#/ask`, `#/settings`), so no router library. |
+| `frontend/src/session.tsx` | The API key (kept in localStorage) and the company list, shared by every page. |
+| `frontend/src/Dashboard.tsx` | The home page. `summarize` is a pure function behind the numbers; the rest loads the latest screen of every theme. |
+| `frontend/src/Settings.tsx` | Where the API key is entered. |
+| `frontend/src/icons.tsx` | Line icons and the theme illustrations, drawn in code (no icon library). |
 | `frontend/src/BriefPanel.tsx` | Get a brief: ticker box with suggestions, checks for a stored brief (free), shows the confirm step with the steps and token estimate when none is stored, builds on click. |
 | `frontend/src/BriefView.tsx` | Renders a brief: sections, claims, each claim's sources with the quoted passage, gaps, disclaimer. |
 | `frontend/src/AskPanel.tsx` | Ask the agent: request box, running clock, answer, steps, token usage. |
 | `frontend/src/testing.ts` | Test helper: a fetch router that fails on any request nobody registered. |
-| `frontend/src/styles.css` | Light and dark themes through CSS variables. |
-| `frontend/src/App.test.tsx`, `BriefPanel.test.tsx` | Tests with the network mocked: the agent form's states and errors; stored brief opens free and never offers a build; confirm step before any spend; cancel; build and cost report; extractive mode; unknown ticker; failed build; suggestions. |
+| `frontend/src/styles.css` | The design system: warm off-white, white bordered panels, near-black buttons, grey tags, tinted theme cards; light and dark through CSS variables; the sidebar becomes a strip under 860 px. The look follows the Claude Console layout. |
+| `frontend/src/App.test.tsx`, `BriefPanel.test.tsx`, `Dashboard.test.tsx` | Tests with the network mocked: the agent form's states and errors; stored brief opens free and never offers a build; confirm step before any spend; cancel; build and cost report; extractive mode; unknown ticker; failed build; suggestions; the dashboard's numbers and theme cards; a never-screened theme; navigation, search and deep links. |
 | `frontend/vite.config.ts` | Serves under `/ui/`; in development forwards `/agent`, `/themes`, `/companies`, `/health` to port 8000. |
 | `app/main.py` | `create_app` mounts `frontend/dist` at `/ui` when it exists. |
 | `Dockerfile` | A Node stage builds the page; only the built files are copied into the API image. |
@@ -50,7 +55,8 @@ the server could not be reached.
 
 - No progress while the agent works (only a clock). Streaming the steps needs a streaming endpoint
   in the backend first.
-- No screening table or company charts yet.
+- The dashboard shows each theme's latest stored screen but cannot run one; screening is still the API (`POST /themes/{slug}/screen`).
+- No per-company page with charts yet.
 - No "rewrite this brief" button: a stored brief is only replaced when its inputs change.
 - The API key is a single shared secret typed into the page and kept in the browser. Real login
   replaces this when authentication is built.

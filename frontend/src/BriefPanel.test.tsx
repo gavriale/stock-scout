@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
@@ -84,6 +84,7 @@ const missing: ProfileStatus = {
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("stock-scout-api-key", "dev-local-key");
+  window.location.hash = "#/briefs";
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -250,23 +251,35 @@ test("the ticker box suggests known companies and says which already have a stor
   routeFetch({ "GET /companies": () => reply(companies) });
   render(<App />);
 
-  const option = await screen.findByRole("option", { hidden: true, name: /Planet Labs PBC/ });
-  expect(option).toHaveTextContent("Space");
-  expect(option).toHaveTextContent("stored brief");
-  const other = await screen.findByRole("option", { hidden: true, name: /Rocket Lab Corp/ });
-  expect(other).not.toHaveTextContent("stored brief");
+  const list = document.getElementById("known-tickers") as HTMLElement;
+  const planet = await within(list).findByRole("option", { hidden: true, name: /Planet Labs PBC/ });
+  expect(planet).toHaveTextContent("Space");
+  expect(planet).toHaveTextContent("stored brief");
+  const rocket = within(list).getByRole("option", { hidden: true, name: /Rocket Lab Corp/ });
+  expect(rocket).not.toHaveTextContent("stored brief");
 });
 
-test("Get brief needs a key and a ticker", async () => {
+test("Get brief needs a key, and the page says where to add one", async () => {
   localStorage.clear();
   routeFetch({ "GET /companies": () => reply(companies) });
   const user = userEvent.setup();
   render(<App />);
   const button = screen.getByRole("button", { name: "Get brief" });
 
-  expect(button).toBeDisabled();
   await user.type(screen.getByLabelText("Ticker"), "PL");
-  expect(button).toBeDisabled(); // no key yet
-  await user.type(screen.getByLabelText("API key"), "k");
-  expect(button).toBeEnabled();
+
+  expect(button).toBeDisabled();
+  expect(screen.getByText(/to get briefs/)).toBeInTheDocument();
+});
+
+test("a link to a company opens it without typing", async () => {
+  window.location.hash = "#/briefs/PL";
+  routeFetch({
+    "GET /companies": () => reply(companies),
+    "GET /companies/PL/profile": () => reply(stored),
+  });
+  render(<App />);
+
+  expect(await screen.findByText(/Showing it cost nothing/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Ticker")).toHaveValue("PL");
 });

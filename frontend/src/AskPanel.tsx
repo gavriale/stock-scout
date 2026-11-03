@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, askAgent, type AskResponse, type ToolCall } from "./api";
+import { links } from "./nav";
+import { useSession } from "./session";
 
 const MIN_QUESTION_LENGTH = 3; // the backend rejects shorter ones (app/schemas/agent.py)
 
@@ -23,7 +25,7 @@ function Steps({ calls }: { calls: ToolCall[] }) {
         <li key={i}>
           <span className="tool">{call.name}</span>
           <span className="args">{describeArgs(call.args)}</span>
-          <span className={call.ok === false ? "badge bad" : call.ok === null ? "badge" : "badge ok"}>
+          <span className={call.ok === false ? "tag bad" : call.ok === null ? "tag" : "tag ok"}>
             {call.ok === false ? "failed" : call.ok === null ? "not run" : "done"}
           </span>
         </li>
@@ -40,11 +42,11 @@ function Result({ result }: { result: AskResponse }) {
         ? "Stopped at the step limit"
         : "The model could not finish";
   return (
-    <section className="card" aria-live="polite">
-      <h2>{heading}</h2>
+    <section className="panel" aria-live="polite">
+      <h2 className="panel-title">{heading}</h2>
       {result.error && <p className="error">{result.error}</p>}
       {result.answer && <p className="answer">{result.answer}</p>}
-      <h3>Steps it took</h3>
+      <h3 className="sub-title">Steps it took</h3>
       <Steps calls={result.tool_calls} />
       <p className="muted usage">
         {result.model_calls} model {result.model_calls === 1 ? "call" : "calls"},{" "}
@@ -55,7 +57,8 @@ function Result({ result }: { result: AskResponse }) {
   );
 }
 
-export default function AskPanel({ apiKey }: { apiKey: string }) {
+export default function AskPage() {
+  const { apiKey } = useSession();
   const [question, setQuestion] = useState("");
   const [running, setRunning] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -70,8 +73,8 @@ export default function AskPanel({ apiKey }: { apiKey: string }) {
     return () => clearInterval(timer);
   }, [running]);
 
-  const canAsk =
-    !running && apiKey.trim().length > 0 && question.trim().length >= MIN_QUESTION_LENGTH;
+  const key = apiKey.trim();
+  const canAsk = !running && key.length > 0 && question.trim().length >= MIN_QUESTION_LENGTH;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -80,7 +83,7 @@ export default function AskPanel({ apiKey }: { apiKey: string }) {
     setError(null);
     setResult(null);
     try {
-      setResult(await askAgent(question.trim(), apiKey.trim()));
+      setResult(await askAgent(question.trim(), key));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Something went wrong.");
     } finally {
@@ -89,13 +92,22 @@ export default function AskPanel({ apiKey }: { apiKey: string }) {
   }
 
   return (
-    <div className="stack">
-      <form className="card" onSubmit={submit}>
-        <h2>Ask the agent</h2>
-        <p className="muted">
-          For open questions that need several steps. It spends model tokens on every request, even
-          when the data is already stored. To read one company's brief, use Get a brief above.
-        </p>
+    <div className="page narrow">
+      <div className="page-head">
+        <h1>Ask the agent</h1>
+      </div>
+      <p className="lead muted">
+        For open questions that need several steps. It spends model tokens on every request, even
+        when the data is already stored. To read one company's brief, use <a href={links.briefs}>Briefs</a>.
+      </p>
+
+      {!key && (
+        <div className="notice">
+          Add your API key in <a href={links.settings}>Settings</a> to ask questions.
+        </div>
+      )}
+
+      <form className="panel form" onSubmit={submit}>
         <label htmlFor="question">Your request</label>
         <textarea
           id="question"
@@ -105,16 +117,15 @@ export default function AskPanel({ apiKey }: { apiKey: string }) {
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="For example: Which Space names pass the screen?"
         />
-        <div className="examples">
+        <div className="chips">
           {EXAMPLES.map((example) => (
             <button type="button" key={example} className="chip" onClick={() => setQuestion(example)}>
               {example}
             </button>
           ))}
         </div>
-
         <div className="actions">
-          <button type="submit" className="primary" disabled={!canAsk}>
+          <button type="submit" className="btn solid" disabled={!canAsk}>
             {running ? `Working… ${seconds} s` : "Ask"}
           </button>
           <span className="muted">
@@ -125,7 +136,7 @@ export default function AskPanel({ apiKey }: { apiKey: string }) {
       </form>
 
       {error && (
-        <p className="card error" role="alert">
+        <p className="notice bad" role="alert">
           {error}
         </p>
       )}

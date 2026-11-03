@@ -73,6 +73,18 @@ export type CompanyListItem = {
   brief_stored: boolean;
 };
 
+export type Theme = { id: number; slug: string; name: string };
+
+export type ScreenRow = {
+  ticker: string;
+  name: string;
+  score: number;
+  status: string; // "active" or "rejected"
+  computed_at: string;
+};
+
+export type LatestScreen = { theme: string; results: ScreenRow[] };
+
 /** A failed request, with a message that is safe to show the person. */
 export class ApiError extends Error {
   status: number;
@@ -132,3 +144,10 @@ export const getProfile = (ticker: string, apiKey: string) =>
 /** Builds whatever is missing and returns the brief. Costs model tokens only if none is stored. */
 export const buildProfile = (ticker: string, apiKey: string) =>
   request<ProfileBuilt>("POST", `/companies/${encodeURIComponent(ticker)}/profile`, apiKey);
+
+export const listThemes = (apiKey: string) =>
+  request<{ items: Theme[] }>("GET", "/themes", apiKey).then((page) => page.items);
+
+/** The stored results of the theme's latest screen. Does not run a screen. */
+export const latestScreen = (slug: string, apiKey: string) =>
+  request<LatestScreen>("GET", `/themes/${encodeURIComponent(slug)}/screen/latest`, apiKey);

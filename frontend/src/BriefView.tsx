@@ -22,10 +22,10 @@ function Sources({ item }: { item: BriefItem }) {
 function Section({ section }: { section: BriefSection }) {
   const supported = section.status === "supported";
   return (
-    <section className="card brief-section">
-      <h3 className="section-title">
+    <section className="panel brief-section">
+      <h3 className="panel-title">
         {section.title}
-        <span className={supported ? "badge ok" : "badge bad"}>
+        <span className={supported ? "tag ok" : "tag bad"}>
           {supported ? "supported" : "not supported"}
         </span>
       </h3>
