@@ -1,6 +1,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.models.tag import CompanyThemeTag
 from app.models.theme import Theme
 
 # Repositories never commit -- they flush (so the row gets an id and is
@@ -23,6 +24,17 @@ def upsert_theme(db: Session, *, slug: str, name: str) -> Theme:
         theme.name = name
     db.flush()
     return theme
+
+
+def get_themes_for_company(db: Session, company_id: int) -> list[Theme]:
+    """The themes a company belongs to, in a stable order."""
+    stmt = (
+        select(Theme)
+        .join(CompanyThemeTag, CompanyThemeTag.theme_id == Theme.id)
+        .where(CompanyThemeTag.company_id == company_id)
+        .order_by(Theme.slug)
+    )
+    return list(db.execute(stmt).scalars().all())
 
 
 def list_themes(db: Session, *, limit: int, offset: int) -> tuple[list[Theme], int]:

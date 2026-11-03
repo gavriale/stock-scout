@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import type { AskResponse } from "./api";
+import { reply, routeFetch } from "./testing";
 
 const okResponse: AskResponse = {
   status: "ok",
@@ -18,9 +19,7 @@ const okResponse: AskResponse = {
   ],
 };
 
-function reply(body: unknown, status = 200) {
-  return Promise.resolve(new Response(JSON.stringify(body), { status }));
-}
+const noCompanies = () => reply([]);
 
 beforeEach(() => {
   localStorage.clear();
@@ -35,6 +34,7 @@ async function fill(user: ReturnType<typeof userEvent.setup>, key: string, quest
 }
 
 test("Ask stays disabled until there is a key and a long enough question", async () => {
+  routeFetch({ "GET /companies": noCompanies });
   const user = userEvent.setup();
   render(<App />);
   const ask = screen.getByRole("button", { name: "Ask" });
@@ -49,11 +49,14 @@ test("Ask stays disabled until there is a key and a long enough question", async
 });
 
 test("shows the answer, the steps it took and the token usage", async () => {
-  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(() => reply(okResponse));
+  const fetchMock = routeFetch({
+    "GET /companies": noCompanies,
+    "POST /agent/ask": () => reply(okResponse),
+  });
   const user = userEvent.setup();
   render(<App />);
 
-  await fill(user, "secret", "Brief me on PL");
+  await fill(user, "secret", "Which Space names pass?");
   await user.click(screen.getByRole("button", { name: "Ask" }));
 
   expect(await screen.findByText("PL scores 66.1 and is active.")).toBeInTheDocument();
@@ -63,19 +66,22 @@ test("shows the answer, the steps it took and the token usage", async () => {
   expect(screen.getByText("failed")).toBeInTheDocument();
   expect(screen.getByText(/1,200 input and 80 output tokens/)).toBeInTheDocument();
 
-  const [url, init] = fetchMock.mock.calls[0];
-  expect(url).toBe("/agent/ask");
-  expect((init as RequestInit).headers).toMatchObject({ "X-API-Key": "secret" });
-  expect(JSON.parse((init as RequestInit).body as string)).toEqual({ question: "Brief me on PL" });
+  const askCall = fetchMock.mock.calls.find(([url]) => url === "/agent/ask");
+  expect((askCall?.[1] as RequestInit).headers).toMatchObject({ "X-API-Key": "secret" });
+  expect(JSON.parse((askCall?.[1] as RequestInit).body as string)).toEqual({
+    question: "Which Space names pass?",
+  });
 });
 
 test("says so when the model stopped at the step limit", async () => {
-  vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-    reply({ ...okResponse, status: "max_steps", error: "Stopped after 8 steps." }),
-  );
+  routeFetch({
+    "GET /companies": noCompanies,
+    "POST /agent/ask": () =>
+      reply({ ...okResponse, status: "max_steps", error: "Stopped after 8 steps." }),
+  });
   const user = userEvent.setup();
   render(<App />);
-  await fill(user, "k", "Brief me on PL");
+  await fill(user, "k", "Which Space names pass?");
   await user.click(screen.getByRole("button", { name: "Ask" }));
 
   expect(await screen.findByText("Stopped at the step limit")).toBeInTheDocument();
@@ -83,22 +89,30 @@ test("says so when the model stopped at the step limit", async () => {
 });
 
 test("a rejected key is reported plainly", async () => {
-  vi.spyOn(globalThis, "fetch").mockImplementation(() => reply({ detail: "nope" }, 401));
+  routeFetch({
+    "GET /companies": () => reply({ detail: "nope" }, 401),
+    "POST /agent/ask": () => reply({ detail: "nope" }, 401),
+  });
   const user = userEvent.setup();
   render(<App />);
-  await fill(user, "wrong", "Brief me on PL");
+  await fill(user, "wrong", "Which Space names pass?");
   await user.click(screen.getByRole("button", { name: "Ask" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("The server rejected the API key.");
 });
 
 test("a backend error shows its message", async () => {
-  vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-    reply({ error: { type: "LlmNotConfiguredError", message: "ANTHROPIC_API_KEY is not set." } }, 503),
-  );
+  routeFetch({
+    "GET /companies": noCompanies,
+    "POST /agent/ask": () =>
+      reply(
+        { error: { type: "LlmNotConfiguredError", message: "ANTHROPIC_API_KEY is not set." } },
+        503,
+      ),
+  });
   const user = userEvent.setup();
   render(<App />);
-  await fill(user, "k", "Brief me on PL");
+  await fill(user, "k", "Which Space names pass?");
   await user.click(screen.getByRole("button", { name: "Ask" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("ANTHROPIC_API_KEY is not set.");
@@ -108,7 +122,7 @@ test("an unreachable server is reported, not left spinning", async () => {
   vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("network"));
   const user = userEvent.setup();
   render(<App />);
-  await fill(user, "k", "Brief me on PL");
+  await fill(user, "k", "Which Space names pass?");
   await user.click(screen.getByRole("button", { name: "Ask" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server");
@@ -116,12 +130,10 @@ test("an unreachable server is reported, not left spinning", async () => {
 });
 
 test("the key is remembered for next time", async () => {
-  vi.spyOn(globalThis, "fetch").mockImplementation(() => reply(okResponse));
+  routeFetch({ "GET /companies": noCompanies });
   const user = userEvent.setup();
   const { unmount } = render(<App />);
-  await fill(user, "remember-me", "Brief me on PL");
-  await user.click(screen.getByRole("button", { name: "Ask" }));
-  await screen.findByText("PL scores 66.1 and is active.");
+  await user.type(screen.getByLabelText("API key"), "remember-me");
   unmount();
 
   render(<App />);
@@ -129,8 +141,9 @@ test("the key is remembered for next time", async () => {
 });
 
 test("an example fills the request box", async () => {
+  routeFetch({ "GET /companies": noCompanies });
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Brief me on PL" }));
-  expect(screen.getByLabelText("Your request")).toHaveValue("Brief me on PL");
+  await user.click(screen.getByRole("button", { name: "Which Space names pass the screen?" }));
+  expect(screen.getByLabelText("Your request")).toHaveValue("Which Space names pass the screen?");
 });

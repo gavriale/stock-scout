@@ -328,3 +328,22 @@ verify it worked.
 3. **A rate limit on `/agent/ask`.** Each call spends tokens. Add a simple in-memory limit (for example 5 per minute per key) as a dependency, and return 429 with a message the page already shows.
    - Files: `app/core/` (a new dependency), `app/routers/agent.py`.
    - Verify: the sixth call within a minute gets 429, and a different key is unaffected.
+
+### Getting a brief without the agent (Slice 8, step 2)
+
+1. **A "rewrite" button.** A stored brief is only replaced when its inputs change. Add
+   `POST /companies/{ticker}/profile?rewrite=true` that passes `refresh=True` to `generate_brief`, and make
+   the status endpoint report how old the stored brief is.
+   - Files: `app/routers/companies.py`, `app/services/profile_service.py`.
+   - Verify: a test counts the fake model's calls: one extra set of calls on rewrite, none on a normal request.
+
+2. **Say why a brief is stale.** When inputs change, the status says `missing` with no reason. Compare
+   the stored brief's key parts (figures, config, prompt) with the current ones and return which changed.
+   - Files: `app/services/brief_cache.py`, `app/services/profile_service.py`.
+   - Verify: ingest a new quarter's figures and the status names "the stored figures changed".
+
+3. **Make the agent ask first, too.** The agent's `generate_brief` tool can spend tokens without a
+   confirm step. Have it return a "needs confirmation" result with the estimate when no brief is stored,
+   and only write after the model passes `confirm=true`.
+   - Files: `app/agent/tools.py`.
+   - Verify: a scripted-model test shows the first call returns the estimate and writes nothing.

@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     alpha_vantage_api_key: str | None = None
     # Alpha Vantage's free key allows about one request a second; stay just over it.
     alpha_vantage_min_interval_seconds: float = 1.2
+    # What one brief costs in model tokens, shown before building one when none has been written
+    # yet (measured on Planet Labs' first Claude brief). Later estimates average the stored ones.
+    brief_estimate_input_tokens: int = 9500
+    brief_estimate_output_tokens: int = 3100
     # Yahoo Finance has no published quota, but hammering it gets an address blocked; go gently.
     yfinance_min_interval_seconds: float = 0.5
 

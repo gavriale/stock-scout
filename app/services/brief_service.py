@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.clients.embeddings import EmbeddingProvider
 from app.clients.llm import LlmClient
+from app.models.brief import Brief
 from app.models.company import Company
 from app.models.filing import Filing, FilingChunk
 from app.models.financial_fact import FinancialFact
@@ -187,16 +188,7 @@ async def generate_brief(
     if llm is not None and not refresh:
         stored = await run_in_threadpool(brief_repo.get, db, filing.id, generator, cache_key)
         if stored is not None:
-            return BriefResult(
-                company=company,
-                filing=filing,
-                generator=generator,
-                disclaimer=stored.disclaimer,
-                data_notice=notice,
-                sections=_SECTIONS_JSON.validate_python(stored.sections),
-                cached=True,
-                generated_at=stored.created_at,
-            )
+            return _from_stored(company, filing, generator, notice, stored)
 
     gathered = await run_in_threadpool(_gather, db, embedder, filing, facts)
     sections = [await _write_section(g, llm) for g in gathered]
@@ -211,6 +203,40 @@ async def generate_brief(
     if llm is not None:
         result.generated_at = await run_in_threadpool(_store, db, result, cache_key)
     return result
+
+
+def _from_stored(
+    company: Company, filing: Filing, generator: str, notice: str, stored: Brief
+) -> BriefResult:
+    return BriefResult(
+        company=company,
+        filing=filing,
+        generator=generator,
+        disclaimer=stored.disclaimer,
+        data_notice=notice,
+        sections=_SECTIONS_JSON.validate_python(stored.sections),
+        cached=True,
+        generated_at=stored.created_at,
+    )
+
+
+def find_stored_brief(
+    db: Session, embedder: EmbeddingProvider, llm: LlmClient | None, ticker: str
+) -> BriefResult | None:
+    """The stored brief the same request would return, or None. Never calls the model and never
+    writes. Uses the same cache key as `generate_brief`, so "stored" here means exactly "that
+    request would be free". Raises like `generate_brief` does when there is no ingested filing.
+    """
+    if llm is None:  # the extractive mode stores nothing
+        return None
+    company, filing, facts = _prepare(db, embedder, ticker)
+    cache_key = brief_cache.brief_cache_key(load_brief_config(), facts, brief_llm.SYSTEM_PROMPT)
+    stored = brief_repo.get(db, filing.id, llm.name, cache_key)
+    if stored is None:
+        return None
+    return _from_stored(
+        company, filing, llm.name, data_notice.build_data_notice(filing, facts), stored
+    )
 
 
 def _store(db: Session, result: BriefResult, cache_key: str) -> datetime:

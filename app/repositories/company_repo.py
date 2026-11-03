@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.models.company import Company
 from app.models.tag import CompanyThemeTag
+from app.models.theme import Theme
 
 
 def get_by_ticker(db: Session, ticker: str) -> Company | None:
@@ -17,6 +18,20 @@ def get_companies_by_theme(db: Session, theme_id: int) -> list[Company]:
         .order_by(Company.ticker)
     )
     return list(db.execute(stmt).scalars().all())
+
+
+def list_with_themes(db: Session) -> list[tuple[Company, list[str]]]:
+    """Every company with the names of the themes it belongs to, ordered by ticker."""
+    rows = db.execute(
+        select(Company, Theme.name)
+        .join(CompanyThemeTag, CompanyThemeTag.company_id == Company.id)
+        .join(Theme, Theme.id == CompanyThemeTag.theme_id)
+        .order_by(Company.ticker, Theme.name)
+    ).all()
+    grouped: dict[int, tuple[Company, list[str]]] = {}
+    for company, theme_name in rows:
+        grouped.setdefault(company.id, (company, []))[1].append(theme_name)
+    return list(grouped.values())
 
 
 def upsert_company(db: Session, *, cik: str, ticker: str, name: str) -> Company:

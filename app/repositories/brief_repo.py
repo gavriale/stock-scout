@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.brief import Brief
@@ -14,6 +14,16 @@ def get(db: Session, filing_id: int, generator: str, config_hash: str) -> Brief 
             Brief.config_hash == config_hash,
         )
     ).scalar_one_or_none()
+
+
+def average_tokens(db: Session) -> tuple[int, int] | None:
+    """Average (input, output) tokens of the briefs already written; None if there are none."""
+    row = db.execute(
+        select(func.avg(Brief.input_tokens), func.avg(Brief.output_tokens), func.count())
+    ).one()
+    if not row[2]:
+        return None
+    return round(row[0]), round(row[1])
 
 
 def replace(

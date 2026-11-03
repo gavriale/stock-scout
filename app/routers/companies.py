@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.clients.embeddings import EmbeddingProvider, get_embedding_provider
 from app.clients.llm import LlmClient, get_llm_client
+from app.clients.market_data import MarketDataProvider, get_market_data_provider
 from app.clients.sec import SecFilingClient, get_sec_client
 from app.core.exceptions import CompanyNotFoundError
 from app.core.security import require_api_key
@@ -17,12 +18,24 @@ from app.schemas.filing import (
     LatestQuarterOut,
     SearchResponse,
 )
+from app.schemas.profile import CompanyListItem, ProfileBuilt, ProfileStatus
 from app.schemas.screen import CompanyScoreResponse, CompanyThemeScoreOut
-from app.services import brief_service, filing_service, financials_service
+from app.services import brief_service, filing_service, financials_service, profile_service
 from app.services.config_loader import load_financial_metrics_config
 from app.services.financials_service import FinancialsResult
 
 router = APIRouter(prefix="/companies", tags=["companies"], dependencies=[Depends(require_api_key)])
+
+
+@router.get("")
+def list_companies(
+    db: Session = Depends(get_db),
+    embedder: EmbeddingProvider = Depends(get_embedding_provider),
+    llm: LlmClient | None = Depends(get_llm_client),
+) -> list[CompanyListItem]:
+    """Every company the app knows, with its themes and whether its brief is already stored
+    (showing a stored brief is free). Feeds the ticker suggestions in the web page."""
+    return profile_service.list_companies(db, embedder, llm)
 
 
 @router.get("/{ticker}/score")
@@ -199,6 +212,10 @@ async def generate_brief(
     token counts show what writing it cost.
     """
     result = await brief_service.generate_brief(db, embedder, llm, ticker, refresh)
+    return to_brief_response(result)
+
+
+def to_brief_response(result: brief_service.BriefResult) -> BriefResponse:
     return BriefResponse(
         ticker=result.company.ticker,
         accession_number=result.filing.accession_number,
@@ -234,6 +251,68 @@ async def generate_brief(
             for s in result.sections
         ],
     )
+
+
+@router.get("/{ticker}/profile")
+def get_profile(
+    ticker: str,
+    db: Session = Depends(get_db),
+    embedder: EmbeddingProvider = Depends(get_embedding_provider),
+    llm: LlmClient | None = Depends(get_llm_client),
+) -> ProfileStatus:
+    """Is this company's brief already stored, and if not, what would building it involve?
+
+    Free: it never calls the model and never writes. A stored brief that is still valid (same
+    filing, figures, config, prompt and model) comes back in `brief`. Otherwise `steps_needed`
+    lists what a build would do and `estimated_*_tokens` what the model would cost, so a person
+    can decide before spending anything.
+    """
+    inspection = profile_service.inspect_for_status(db, ticker)
+    company = inspection.company
+    stored = profile_service.find_stored(db, embedder, llm, ticker)
+    if stored is not None:
+        return ProfileStatus(
+            ticker=company.ticker,
+            name=company.name,
+            state="stored",
+            brief=to_brief_response(stored),
+            steps_needed=[],
+            generator=stored.generator,
+            estimated_input_tokens=0,
+            estimated_output_tokens=0,
+        )
+    tokens_in, tokens_out = profile_service.estimate_brief_tokens(db) if llm else (0, 0)
+    return ProfileStatus(
+        ticker=company.ticker,
+        name=company.name,
+        state="missing",
+        brief=None,
+        steps_needed=profile_service.steps_needed(inspection),
+        generator="extractive" if llm is None else llm.name,
+        estimated_input_tokens=tokens_in,
+        estimated_output_tokens=tokens_out,
+    )
+
+
+@router.post("/{ticker}/profile")
+async def build_profile(
+    ticker: str,
+    db: Session = Depends(get_db),
+    market: MarketDataProvider = Depends(get_market_data_provider),
+    sec_client: SecFilingClient = Depends(get_sec_client),
+    embedder: EmbeddingProvider = Depends(get_embedding_provider),
+    llm: LlmClient | None = Depends(get_llm_client),
+) -> ProfileBuilt:
+    """Return the company's brief, doing whatever is missing first: screen it, download the 10-K,
+    fetch the figures, write the brief. A valid stored brief comes back immediately (`steps_run`
+    empty, no model call). The only step that costs model tokens is writing the brief.
+
+    The same work as asking the agent to "brief me on X", without the agent's own model calls.
+    """
+    result, steps_run = await profile_service.build_profile(
+        db, market, sec_client, embedder, llm, ticker
+    )
+    return ProfileBuilt(steps_run=steps_run, brief=to_brief_response(result))
 
 
 @router.get("/{ticker}/financials")

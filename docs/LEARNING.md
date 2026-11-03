@@ -776,3 +776,33 @@ backend serves and supports it.
   visible to anyone using the page, which is why real authentication comes next.
 - `/agent/ask` blocks until the run finishes. A streaming endpoint is the next backend change if the
   page should show steps as they happen.
+
+### Getting a brief without the agent (Slice 8, step 2)
+
+#### What was added
+`GET /companies/{ticker}/profile` (is a valid brief stored, and if not, what would a build do and cost?),
+`POST /companies/{ticker}/profile` (return the brief, running whatever is missing), and
+`GET /companies` (the known tickers, for suggestions). The page's "Get a brief" panel uses them.
+
+#### Reading order
+1. `app/services/brief_service.py`: `find_stored_brief` uses the same cache key as `generate_brief`, so
+   "stored" means exactly "this request would be free". `_from_stored` is shared by both.
+2. `app/services/profile_service.py`: `steps_needed` (what is missing, in order), `build_profile`
+   (runs the steps, then the brief), `estimate_brief_tokens` (the average of earlier briefs).
+3. `app/routers/companies.py`: the three endpoints; `to_brief_response` is now shared.
+4. `tests/integration/test_profile_endpoint.py`: the second request makes no model call, the status
+   endpoint costs nothing, a never-screened company is screened first, a rejected one is refused.
+
+#### Concepts introduced
+- **A deterministic workflow beside the agent.** The agent decides each step with model calls; this
+  does the same fixed steps in code, so the only model cost left is the brief itself.
+- **A read-only check before a costly write.** The GET reports what a POST would do and cost, so a
+  person confirms before anything is spent (a "dry run").
+- **Idempotent steps.** Each step is skipped when its result already exists, so repeating the request
+  is safe and cheap.
+
+#### Things worth knowing
+- With `BRIEF_PROVIDER=extractive` nothing is ever stored, so the brief is free but rebuilt each time.
+  Stored briefs only exist when the provider is `claude`.
+- The agent's `generate_brief` tool still writes a brief silently if none is stored. Only the page's
+  Build button asks first.

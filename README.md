@@ -187,9 +187,15 @@ pytest
 
 ## The web page
 
-Open **http://localhost:8000/ui/** (after `docker compose up --build`). Type a request in plain
-words ("Brief me on PL"), and the agent runs: you see its answer, every step it took, and the
-tokens it used. Paste the API key into the page once; it is kept in your browser. The page is in
+Open **http://localhost:8000/ui/** (after `docker compose up --build`). Paste the API key once; it
+is kept in your browser. Two things to do:
+
+- **Get a brief.** Type or pick a ticker. A brief that is already stored opens at once and costs
+  nothing. If none is stored, the page lists what building one involves (screen, download the
+  10-K, fetch the figures, write the brief) and the model tokens it will use, and waits for you to
+  click Build. Nothing is spent before that click. This path does not use the agent.
+- **Ask the agent.** For open questions that need several steps. It spends model tokens on every
+  request, even when the data is stored. The page is in
 `frontend/` (React + TypeScript), and `docs/FRONTEND.md` explains how it fits together. While
 working on it, `cd frontend && npm install && npm run dev` serves it on port 5173 and forwards
 API calls to port 8000.
@@ -205,6 +211,9 @@ Every endpoint except `/health` needs the header `X-API-Key` (default
 | `GET /themes` | The seeded themes (paginated). |
 | `POST /themes/{slug}/screen` | Score every company in a theme now and store the results. |
 | `GET /themes/{slug}/screen/latest` | The latest stored results, without re-running. |
+| `GET /companies` | Every company with its themes and whether its brief is already stored. |
+| `GET /companies/{ticker}/profile` | Free. Is a valid brief stored? If so, it is returned; if not, the steps a build needs and the expected tokens. |
+| `POST /companies/{ticker}/profile` | Returns the brief, running whatever is missing first (screen, 10-K, figures, brief). A stored brief returns with no step run and no model call. |
 | `GET /companies/{ticker}/score` | One company's latest result in each theme. |
 | `POST /companies/{ticker}/filings/ingest` | Fetch, parse, chunk, embed and store the latest 10-K. Only for `active` companies. |
 | `GET /companies/{ticker}/filings/search?q=` | Semantic search over the stored 10-K. |
@@ -407,8 +416,10 @@ How specific failures are handled:
   and recent IPOs without a 10-K yet are not supported.
 - The defaults are synthetic. Real runs need `alpha_vantage` or `yfinance`, and `edgar` with a
   contact email. Tests always use the synthetic providers, whatever `.env` says.
-- The web page is a single screen: it waits for the agent's whole answer (up to a minute) and
-  shows its steps afterwards, not as they happen. It sends the shared API key from the browser.
+- The web page waits for a build or an agent answer (up to a minute) and shows progress as a
+  clock, not step by step. It sends the shared API key from the browser. A stored brief is
+  "valid" while the filing, figures, brief config, prompt and model are unchanged; any change
+  makes the next request build a new one (and ask first).
 - `yfinance` reads Yahoo Finance through an unofficial library: no key and no daily quota, but
   it can break or be blocked without notice, and Yahoo's terms limit it to personal use. Fine
   for a tool only its author uses. Both real providers compute P/E, EPS, growth and margin
