@@ -806,3 +806,29 @@ backend serves and supports it.
   Stored briefs only exist when the provider is `claude`.
 - The agent's `generate_brief` tool still writes a brief silently if none is stored. Only the page's
   Build button asks first.
+
+## A separate test database
+
+### What was added
+The test suite now runs against its own database, so running it can no longer overwrite real screens
+or delete real filings and stored briefs.
+
+### Reading order
+1. `tests/conftest.py`: it computes the test database's name (`<name>_test`), refuses anything not
+   named that way, points the app's settings at it, then creates and migrates it at the start of a run.
+2. Run `pytest` twice and compare row counts in the app's database before and after: they do not change.
+
+### Concepts introduced
+- **Test isolation.** Tests must not depend on, or damage, anything outside themselves. A shared
+  database made every run destructive.
+- **A guard against your own mistakes.** The run stops before any test if the database is not named
+  like a test database, so a wrong URL cannot wipe real data.
+- **Why in a conftest, at import time.** The app builds its database engine when it is first imported.
+  Settings have to change before that, so this runs at the top of `conftest.py`, not in a fixture.
+  (Spring comparison: a test profile that points at its own schema.)
+- **Migrations as part of test setup.** Running `alembic upgrade head` each time keeps the test schema
+  current with no manual step; it does nothing when already current.
+
+### Things worth knowing
+- This is not staging: it is an empty, throwaway database that only the tests use.
+- Real data (briefs, filings, the latest screens) is safe from test runs, and nothing needs restoring afterwards.

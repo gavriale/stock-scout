@@ -347,3 +347,17 @@ verify it worked.
    and only write after the model passes `confirm=true`.
    - Files: `app/agent/tools.py`.
    - Verify: a scripted-model test shows the first call returns the estimate and writes nothing.
+
+## A separate test database
+
+1. **Wipe between tests, not only between runs.** The test database keeps data from earlier tests in
+   the same run, which is why several modules delete what they created. Add a fixture that truncates
+   all tables between test modules (or wraps each test in a transaction that rolls back).
+   - Files: `tests/conftest.py`.
+   - Verify: run one integration test module alone and then another; neither depends on the other's leftovers.
+
+2. **Prove the guard.** Write a unit test that imports the name-check on its own and asserts that
+   `stockscout`, `prod` and an empty name are refused, and `stockscout_test` is accepted. This needs the
+   check pulled into a small function first.
+   - Files: `tests/conftest.py` (or a helper module), a new unit test.
+   - Verify: breaking the pattern makes the test fail.

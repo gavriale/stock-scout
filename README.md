@@ -295,6 +295,7 @@ secret lives in YAML instead, so changing it is a data change, not a code change
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | none (required) | Postgres connection string. |
+| `TEST_DATABASE_URL` | derived from `DATABASE_URL` | Only for tests: the database they use. Its name must end in `_test`. |
 | `API_KEY` | `dev-local-key` | Shared secret for the `X-API-Key` header. **Change it.** |
 | `MARKET_DATA_PROVIDER` | `fixture` | `fixture` (synthetic), `alpha_vantage` (needs `ALPHA_VANTAGE_API_KEY`) or `yfinance` (no key; unofficial). |
 | `SEC_PROVIDER` | `fixture` | `fixture` (synthetic 10-K) or `edgar` (needs `SEC_CONTACT_EMAIL`). |
@@ -482,9 +483,12 @@ mypy app              # types
 pytest                # unit tests (no database) and integration tests (real Postgres)
 ```
 
-**Careful:** the integration tests use the same database as the running app and delete
-the filings they create, which removes any filing (and its stored briefs) you ingested
-for those companies. Re-ingest afterwards. A separate test database would fix this.
+The tests never touch the app's database. They run against their own, named like the
+configured one with `_test` added (`stockscout` becomes `stockscout_test`). It is created
+and migrated automatically at the start of a run, so there is nothing to set up, and a new
+migration is applied by the next run. Set `TEST_DATABASE_URL` to use another. As a safety
+check, the run refuses to start if the database it would use is not named `..._test`.
+Unit tests still need no database at all.
 
 CI (`.github/workflows/ci.yml`) runs the same against a pgvector service container.
 Unit tests mock every external call; integration tests run the real app and

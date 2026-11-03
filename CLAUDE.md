@@ -57,6 +57,8 @@ first if you haven't.
   API proxied from port 8000; `npm test`, `npm run build` (the Docker image builds it itself)
 - Running `pytest`/`alembic` from the host instead of in Docker? Override
   `DATABASE_URL` to use `localhost` instead of `db` (see README).
+- `pytest` runs against its own `<name>_test` database, created and migrated automatically; it
+  never touches the app's data, and refuses to run against a database not named `*_test`.
 
 ## Guardrails
 
