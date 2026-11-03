@@ -504,6 +504,7 @@ separate, paid check (`python -m app.agent.eval`).
 | `docs/RAG.md` | How retrieval works here, the evaluation, and its measured results. |
 | `docs/AGENT.md` | The agent: loop, tools, failure handling, testing, first live run. |
 | `docs/IDEAS.md` | Ideas beyond the current scope. |
+| `docs/STUDY_PLAN.md` | A five-week plan for understanding the whole system: RAG, the agent (LangChain and LangGraph), and how they fit together. |
 | `docs/FRONTEND.md` | The web page: layout, how it talks to the API, how to run and test it. |
 | `docs/guide.html` | The interactive learning guide (slices, RAG and agent deep-dives, jargon glossary). Open it in a browser; checks are in `docs/guide_checks/`. |
 | `kickoff_prompt.md` | The original project brief. |
