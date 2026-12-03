@@ -211,11 +211,15 @@ def _attribute(
         i["shares"],
         i["net_cash"],
     )
-    return (
-        "DATA+JUDGMENT",
+    note = (
         f"live data under the reference's judgment: {data_only:.2f} (data effect "
-        f"{data_only - ref:+.2f}); the model's judgment adds {live - data_only:+.2f}",
+        f"{data_only - ref:+.2f}); the model's judgment adds {live - data_only:+.2f}"
     )
+    if abs(live - data_only) <= TOLERANCE:
+        return "DATA", note
+    if abs(data_only - ref) <= TOLERANCE:
+        return "JUDGMENT", note
+    return "DATA+JUDGMENT", note
 
 
 def _derived(
