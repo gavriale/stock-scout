@@ -1,3 +1,5 @@
+from dataclasses import asdict
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
@@ -18,9 +20,16 @@ from app.schemas.filing import (
     LatestQuarterOut,
     SearchResponse,
 )
+from app.schemas.history import HistoryResponse
 from app.schemas.profile import CompanyListItem, ProfileBuilt, ProfileStatus
 from app.schemas.screen import CompanyScoreResponse, CompanyThemeScoreOut
-from app.services import brief_service, filing_service, financials_service, profile_service
+from app.services import (
+    brief_service,
+    filing_service,
+    financials_service,
+    history_service,
+    profile_service,
+)
 from app.services.config_loader import load_financial_metrics_config
 from app.services.financials_service import FinancialsResult
 
@@ -185,6 +194,23 @@ async def ingest_financials(
     """
     result = await financials_service.ingest_financials(db, sec_client, ticker)
     return _financials_response(result, result.already_ingested)
+
+
+@router.get("/{ticker}/valuation/history")
+async def get_valuation_history(
+    ticker: str,
+    db: Session = Depends(get_db),
+    sec_client: SecFilingClient = Depends(get_sec_client),
+) -> HistoryResponse:
+    """Steps 1 and 2 of the valuation report: several years of annual figures plus the last four
+    quarters from SEC's XBRL data, the data anomalies found in them, and what the business has
+    proven (free cash flow, growth, return on capital, dilution, net cash).
+
+    GET with no model call: it only reads SEC (one request) and does arithmetic. Nothing is
+    stored. A figure SEC has no tag for comes back missing, never estimated.
+    """
+    report = await history_service.build_history(db, sec_client, ticker)
+    return HistoryResponse.model_validate(asdict(report))
 
 
 @router.post("/{ticker}/brief")

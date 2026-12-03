@@ -10,6 +10,7 @@ from app.services.config_models import (
     FinancialMetricsConfig,
     ScoringConfig,
     ThemeConfig,
+    ValuationHistoryConfig,
 )
 
 
@@ -41,6 +42,12 @@ def load_theme_config(slug: str) -> ThemeConfig:
 def load_financial_metrics_config() -> FinancialMetricsConfig:
     path = Path(settings.financial_metrics_config_path)
     return FinancialMetricsConfig.model_validate(yaml.safe_load(path.read_text()))
+
+
+@lru_cache
+def load_valuation_history_config() -> ValuationHistoryConfig:
+    path = Path(settings.valuation_history_config_path)
+    return ValuationHistoryConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
 @lru_cache

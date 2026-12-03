@@ -361,3 +361,20 @@ verify it worked.
    check pulled into a small function first.
    - Files: `tests/conftest.py` (or a helper module), a new unit test.
    - Verify: breaking the pattern makes the test fail.
+
+## The valuation report, slice A
+
+1. **Run it on a real company and read the gaps.** With `SEC_PROVIDER=edgar`, call
+   `GET /companies/TSLA/valuation/history` (TSLA must be in the seed lists) and look at
+   `metrics_missing` and `notes`. For each missing metric, find the tag Tesla actually uses on
+   https://data.sec.gov/api/xbrl/companyfacts/ and add it to `config/valuation_history.yaml`.
+   - Files: `config/valuation_history.yaml`.
+   - Verify: the number of fiscal years and the summary values come close to the TSLA report; any
+     remaining difference is the data source (Alpha Vantage vs SEC), which you can now name.
+
+2. **Add one anomaly rule.** The report also mentions interest income counted twice (in OCF and in
+   net cash). Write a rule in `app/services/history_anomalies.py` and a threshold in the YAML.
+   - Verify: a unit test that fires it on one input and stays quiet on another.
+
+3. **Break a golden number on purpose.** Change the tax rate in the YAML from 0.21 to 0.25 and run
+   `pytest tests/unit/test_history_calc.py`. Which assertions fail, and why only those?

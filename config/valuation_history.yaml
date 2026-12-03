@@ -1,0 +1,207 @@
+# The valuation report's Step 1 (data) and Step 2 (history): which SEC XBRL numbers it reads,
+# which tags may carry each one, the thresholds the anomaly rules use, and the fixed wording of
+# each block. Edit this file to change any of them -- no code change needed.
+#
+# Metric `name`s are referenced by the code (app/services/history_calc.py) and must stay as they
+# are. `tags` are tried in order; for each fiscal year the first tag that has a value wins, so an
+# old year can come from an older tag name than a recent one. A number no tag supports stays
+# MISSING -- nothing is estimated.
+#
+# `optional: true` means a company may legitimately not report it (no short-term investments, no
+# current debt). Sums skip it and say so in `notes`; it is not listed as a data gap.
+version: "v1"
+
+# The metric whose annual periods define the fiscal years the report shows.
+anchor_metric: revenue
+years: 11 # annual columns shown (the report: 2015-2025)
+annual_min_days: 350 # a period this long counts as a full year
+annual_max_days: 380
+period_match_tolerance_days: 15 # 52/53-week years and month-end drift
+quarterly_forms: ["10-Q"]
+
+tax_rate: 0.21 # used by the ROIC approximation (2.4)
+roic_bar_pct: 15 # "above this over time indicates a moat" (2.4)
+cagr_years: [10, 5] # growth windows, counted back from the latest fiscal year (2.3)
+
+# What makes each anomaly rule fire (see app/services/history_anomalies.py).
+thresholds:
+  tax_benefit_excess_ratio: 0.10 # net income above pre-tax income by more than this share of |pre-tax|
+  capex_to_da_surge: 2.0 # CapEx at least this many times depreciation and amortization
+  share_count_mismatch_ratio: 0.02 # cover-page vs balance-sheet shares differ by more than this
+  debt_mismatch_ratio: 0.10 # reported total debt vs current + long-term debt differ by more than this
+  split_suspect_ratio: 1.8 # shares between two years change by this factor or more: probably a split
+
+# Fixed wording of each block (the "what we do" and "why" lines of the reference report).
+blocks:
+  "1":
+    title: "Step 1: Data"
+    what_we_do: Collect the annual statements, the last four quarters, and the price.
+    why: Value comes from cash, and history is the only evidence of the business's ability to produce it.
+    transition: From this data we compute what the business has proven.
+  "2.1":
+    title: Free cash flow (FCF)
+    what_we_do: Compute the cash left after investment in assets.
+    why: Accounting profit can be shaped; cash much less so. Owner earnings are the cash owners can withdraw without hurting the business.
+    transition: FCF is the base for the stricter test, which also prices the shares paid to employees.
+    formula: FCF = OCF − CapEx
+  "2.2":
+    title: FCF minus stock-based compensation (SBC)
+    what_we_do: Subtract the shares paid to employees from free cash flow.
+    why: SBC is pay in shares instead of cash. It doesn't leave the till, but it dilutes shareholders, so it is a real cost.
+    transition: With the cash flow defined, we ask how fast it has grown.
+    formula: FCF − SBC
+  "2.3":
+    title: Growth rate (CAGR)
+    what_we_do: Compute the compound annual growth rate of revenue and FCF over several windows.
+    why: One growth number hides whether growth is steady or has stopped, so the windows are compared.
+    transition: Growth says how much; return on capital says how efficiently it was earned.
+    formula: CAGR = (end / start)^(1/n) − 1
+  "2.4":
+    title: Return on capital (ROIC, approximation)
+    what_we_do: Compute operating profit after tax relative to the capital invested.
+    why: Returns above the cost of capital over time are the quantitative sign of a moat.
+    transition: Returns show the quality of the growth; the last item counts down years, dilution and net cash.
+    formula: ROIC ≈ operating income × (1 − tax rate) / (equity + debt − cash)
+  "2.5":
+    title: Down years, dilution, net cash
+    what_we_do: Count the years FCF fell, and measure share dilution, SBC weight and net cash.
+    why: These show how steady the cash flow was and who paid for the growth.
+    transition: This closes the history. It sets the bounds for the assumptions in Step 3, where judgment enters.
+
+metrics:
+  # --- income / cash flow (a total over a period: "duration") ---
+  - name: revenue
+    label: Revenue
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:Revenues
+      - us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax
+      - us-gaap:SalesRevenueNet
+  - name: operating_income
+    label: Operating income (loss)
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:OperatingIncomeLoss
+  - name: pretax_income
+    label: Income (loss) before income taxes
+    kind: duration
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest
+      - us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments
+  - name: net_income
+    label: Net income (loss)
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:NetIncomeLoss
+      - us-gaap:ProfitLoss
+  - name: operating_cash_flow
+    label: Net cash from operating activities (OCF)
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:NetCashProvidedByUsedInOperatingActivities
+  - name: capex
+    label: Capital expenditure (CapEx)
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:PaymentsToAcquirePropertyPlantAndEquipment
+      - us-gaap:PaymentsToAcquireProductiveAssets
+  - name: sbc
+    label: Stock-based compensation (SBC)
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:ShareBasedCompensation
+      - us-gaap:AllocatedShareBasedCompensationExpense
+  - name: d_and_a
+    label: Depreciation and amortization (D&A)
+    kind: duration
+    unit: USD
+    tags:
+      - us-gaap:DepreciationDepletionAndAmortization
+      - us-gaap:DepreciationAmortizationAndAccretionNet
+      - us-gaap:DepreciationAndAmortization
+
+  # --- balance sheet (a value at one date: "instant") ---
+  - name: equity
+    label: Total stockholders' equity
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:StockholdersEquity
+      - us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest
+  - name: cash
+    label: Cash and cash equivalents
+    kind: instant
+    unit: USD
+    tags:
+      - us-gaap:CashAndCashEquivalentsAtCarryingValue
+  - name: short_term_investments
+    label: Short-term investments
+    kind: instant
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:ShortTermInvestments
+      - us-gaap:MarketableSecuritiesCurrent
+      - us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent
+  - name: debt_current
+    label: Debt, current portion
+    kind: instant
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:DebtCurrent
+      - us-gaap:LongTermDebtCurrent
+  - name: debt_noncurrent
+    label: Debt, long-term portion
+    kind: instant
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:LongTermDebtNoncurrent
+      - us-gaap:LongTermDebtAndCapitalLeaseObligations
+  - name: debt_total_reported
+    label: Total debt as the company reports it (cross-check only)
+    kind: instant
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:DebtLongtermAndShorttermCombinedAmount
+      - us-gaap:LongTermDebt
+  - name: dividends_paid
+    label: Dividends paid
+    kind: duration
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:PaymentsOfDividends
+      - us-gaap:PaymentsOfDividendsCommonStock
+  - name: buybacks
+    label: Share buybacks
+    kind: duration
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:PaymentsForRepurchaseOfCommonStock
+  - name: shares_balance_sheet
+    label: Shares outstanding (balance sheet)
+    kind: instant
+    unit: shares
+    tags:
+      - us-gaap:CommonStockSharesOutstanding
+  # The cover-page count (the report's share count for value per share). Not tied to a period end:
+  # the newest value wins.
+  - name: shares_cover
+    label: Shares outstanding (cover page)
+    kind: instant
+    unit: shares
+    optional: true
+    tags:
+      - dei:EntityCommonStockSharesOutstanding

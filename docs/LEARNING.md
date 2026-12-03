@@ -832,3 +832,43 @@ or delete real filings and stored briefs.
 ### Things worth knowing
 - This is not staging: it is an empty, throwaway database that only the tests use.
 - Real data (briefs, filings, the latest screens) is safe from test runs, and nothing needs restoring afterwards.
+
+## The valuation report, slice A: data and history (Steps 1-2)
+
+The target form is the TSLA valuation report (`TSLA — Valuation Report.md`), a worked solution:
+for each step, what we do, why, the formula, the substitution with real numbers, the result.
+Slice A builds its first two steps. It is deliberately **not** RAG: every number is arithmetic on
+structured data, so it is plain code with no model call.
+
+- **Where the numbers come from.** `app/services/history_facts.py` reads SEC's XBRL company-facts
+  payload (the same one the brief uses) but keeps the whole history, about eleven fiscal years,
+  not one filing. `config/valuation_history.yaml` lists the tags per metric, in priority order:
+  an old year can come from an older tag name than a recent one (`SalesRevenueNet` before 2018).
+- **Trailing twelve months (TTM)** = last fiscal year + this year's year-to-date - last year's
+  same year-to-date, both from the latest 10-Q. A 10-Q holds the year to date, and the fourth
+  quarter exists only inside the 10-K, so summing four quarters directly is not possible.
+- **The arithmetic** (`history_calc.py`): FCF = OCF - CapEx, FCF - SBC, owner earnings =
+  OCF - D&A - SBC, growth rates (CAGR), ROIC, net cash, years FCF fell, dilution. Missing input,
+  missing output (`None`). A growth rate from or to a non-positive number is "not computable",
+  not a number. Each block also returns its substitution as text ("FCF 2025 = 14.747 − 8.527 =
+  6.220"), so a figure can be checked by hand.
+- **Anomaly rules** (`history_anomalies.py`): five rules that only detect and describe (tax
+  benefit, CapEx surge, cover-page vs balance-sheet share count, debt mismatch, share counts not
+  adjusted for splits). Anything that needs judgment ("this one-off was a tax benefit") is a later
+  language-model step that fills `explanation`, with a citation. The share count used per share
+  is the cover-page one; a mismatch with the balance sheet is shown, never resolved silently.
+- **Golden test.** `tests/unit/test_history_calc.py` feeds the report's own inputs
+  (`tests/fixtures/tsla_2026_11_29.json`) and checks every figure of Step 2 against the number
+  printed in the report, including the whole summary table.
+
+**Known limits, stated plainly**
+- The XBRL tag aliases in the YAML are **not verified against a real Tesla payload**. The golden
+  test proves the formulas, not the tags. A real run may show missing metrics; that is what
+  `metrics_missing` is for.
+- **No price.** The market-data clients return fundamentals, not a quote, so Step 1's price row is
+  reported as missing (it is needed from Step 5 on).
+- XBRL share counts are as reported at the time, not split-adjusted; a jump of 1.8x or more is
+  flagged and share growth is not computed.
+- Fiscal years are named after the calendar year their last day falls in; a 52/53-week year that
+  ends in early January would be named one year late.
+- Nothing is stored and nothing is cached: each request reads SEC again.

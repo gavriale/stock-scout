@@ -92,6 +92,7 @@ class Settings(BaseSettings):
     scoring_config_path: str = "config/scoring.yaml"
     brief_config_path: str = "config/brief.yaml"
     financial_metrics_config_path: str = "config/financial_metrics.yaml"
+    valuation_history_config_path: str = "config/valuation_history.yaml"
     themes_config_dir: str = "data/themes"
     universe_data_dir: str = "data/universe"
 
