@@ -1,0 +1,90 @@
+# The valuation report's judgment steps (3-11): the defaults of the assumption ledger, the ranges
+# outside which a value needs a written reason, the sensitivity grids, and the fixed wording of each
+# block. docs/SKILL.md defines the steps; the numbers SKILL.md leaves open are decided here and
+# logged in docs/DECISIONS.md. Edit this file to change any of them -- no code change needed.
+version: "v1"
+
+projection_years: 10
+
+defaults:
+  # A1: the cash-flow base. The TSLA report's rule (owner earnings), not SKILL.md's plain FCF.
+  a1_years: 3 # average owner earnings of the last N fiscal years
+  # A2: g1 = historical FCF growth with a haircut, capped.
+  growth_basis_years: 5 # the "FCF, N years" growth rate it starts from
+  haircut: 0.25
+  growth_cap: 0.15
+  # A3: halfway between g1 and this long-run rate.
+  terminal_growth: 0.03
+  # A4: the discount rate r.
+  discount_rate:
+    stable: 0.09 # market cap above `large_market_cap_billion` and FCF positive every year
+    risky: 0.12 # FCF negative in `risky_negative_years` or more of the last `risky_lookback_years`
+    default: 0.11
+    large_market_cap_billion: 50
+    stable_positive_years: 10
+    risky_lookback_years: 5
+    risky_negative_years: 3
+  # A5: the terminal FCF multiple, by moat rating (the moat step proposes the rating).
+  terminal_multiple:
+    none: 12
+    narrow: 14
+    wide: 19
+  default_moat: narrow # used until a rating exists
+
+# A value outside its range is accepted only with a written reason of at least this many
+# characters. `hard` ranges are never accepted outside, and their bounds are exclusive (the model is
+# meaningless at zero shares or a zero cash-flow base).
+min_justification_chars: 30
+ranges:
+  A1: { min: 0.0, hard: true }
+  A2: { min: -0.10, max: 0.15 } # SKILL.md: capped at 15% unless clearly justified
+  A3: { min: 0.0, max: 0.15 }
+  A4: { min: 0.07, max: 0.14 }
+  A5: { min: 10, max: 22 }
+  A6: { min: 0.0, hard: true }
+
+sensitivity:
+  g1_offsets_pp: [-4, 0, 8] # the g1 axis of the first grid, around the base value
+  r_offsets_pp: [-1, 0, 1]
+  multiple_extremes: [12, 25] # the outer values of the multiple axis of the second grid
+
+reverse_dcf:
+  lower: -0.5
+  upper: 2.0
+  iterations: 200
+  reference_fcf_margin: 0.15 # "at a 15% FCF margin the business would need revenue of ..."
+
+margin_of_safety_min: 0.25 # Graham: at least 25-30%
+
+opening:
+  flow: "data → history → assumptions → DCF → margin of safety → reverse DCF → inversion → moat → management → Graham → summary"
+  disclaimer: This report is a learning exercise, not investment advice. It shows the value under the stated assumptions, not "the fair value".
+  # Where Claude (made by Anthropic) has a conflict of interest: Anthropic's major partners and
+  # competitors. SKILL.md asks for a disclosure line for these.
+  disclosure_text: "Disclosure: I'm Claude, made by Anthropic. {company} is a major partner or competitor of Anthropic."
+  disclosure_tickers: [AMZN, GOOGL, NVDA, MSFT, META, AAPL]
+
+blocks:
+  "3":
+    title: "Step 3: Assumptions (where judgment enters)"
+    what_we_do: Set a cash-flow base, a growth rate, a cost of capital and a terminal multiple. Each assumption gets an ID, and later steps refer to it.
+    why: This is the step where two analysts with the same data reach different results. History doesn't set the assumptions; it only bounds them.
+    transition: With A1–A7 we compute the present value of the cash flow.
+  "4":
+    title: "Step 4: DCF"
+    what_we_do: Discount 10 years of expected cash flow and a terminal value to today, and add net cash.
+    why: A dollar in 10 years is worth less than a dollar today, because today's dollar can be invested.
+    formula: "FCF_t = FCF_(t−1) × (1 + g); PV_t = FCF_t / (1 + r)^t; TV = FCF_10 × M; PV_TV = TV / (1 + r)^10; equity value = ΣPV + PV_TV + net cash; value per share = equity value / shares"
+    transition: Compare the value with the price.
+  "5":
+    title: "Step 5: Margin of safety"
+    what_we_do: Measure how far the price is below the value.
+    why: Graham (The Intelligent Investor, chapter 20) asks for a margin of at least 25–30%. The assumptions are surely wrong somewhere, and the margin leaves room for error without a loss.
+    formula: margin of safety = (value − price) / value
+    transition: So what does the price rest on? Flip the question.
+  "6":
+    title: "Step 6: Reverse DCF (what the market believes)"
+    what_we_do: Find the constant 10-year growth rate that makes the DCF value equal the price, with the same A1, A4 and A5.
+    why: Instead of guessing the future, ask what the price already assumes, and check whether that is plausible against history.
+    formula: Solve V(g) = price, where V(g) is the Step 4 DCF with g1 = g2 = g
+    transition: The reverse DCF set the bar. Inversion asks what could knock us even below the base.

@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     brief_estimate_output_tokens: int = 3100
     # Yahoo Finance has no published quota, but hammering it gets an address blocked; go gently.
     yfinance_min_interval_seconds: float = 0.5
+    # Share prices, splits and dividends for the valuation report: "fixture" (default, offline,
+    # invented numbers) or "yfinance" (Yahoo Finance, unofficial).
+    price_provider: str = "fixture"
 
     # How long a stored fundamentals_snapshot is considered fresh before the
     # screening service fetches a new one from the provider. Keeps us well
@@ -93,6 +96,7 @@ class Settings(BaseSettings):
     brief_config_path: str = "config/brief.yaml"
     financial_metrics_config_path: str = "config/financial_metrics.yaml"
     valuation_history_config_path: str = "config/valuation_history.yaml"
+    valuation_model_config_path: str = "config/valuation_model.yaml"
     themes_config_dir: str = "data/themes"
     universe_data_dir: str = "data/universe"
 

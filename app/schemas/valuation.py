@@ -1,0 +1,92 @@
+from datetime import date
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class OverrideIn(BaseModel):
+    value: float
+    reason: str | None = Field(
+        None, description="Why; required when the value is outside its usual range"
+    )
+
+
+class ValuationRequest(BaseModel):
+    """What a caller can set. Everything is optional: with an empty body the report uses the rule
+    defaults and the live price."""
+
+    overrides: dict[str, OverrideIn] = Field(
+        default_factory=dict, description="Assumption ledger overrides by ID: A1..A7"
+    )
+    price: float | None = Field(None, description="Use this price instead of the quote")
+    # Step 7 and 8 inputs (Slice D)
+    scenario_overrides: dict[str, dict[str, OverrideIn]] = Field(
+        default_factory=dict,
+        description='Per scenario ("bear", "bull"): overrides by ID A1, A2, A3, A5',
+    )
+    probabilities: dict[str, float] | None = Field(
+        None, description="bear/base/bull probabilities; default 25/50/25 (placeholders)"
+    )
+    risks: list[dict[str, str]] = Field(
+        default_factory=list,
+        description="Step 7 risk rows: risk, evidence, assumption_hit, value_if_it_materializes",
+    )
+    moat: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Step 8 inputs: rating (none/narrow/wide), sources, threats, second_opinion",
+    )
+
+
+class TableOut(BaseModel):
+    header: list[str]
+    rows: list[list[str]]
+    title: str | None
+    note: str | None
+
+
+class BlockDocOut(BaseModel):
+    id: str
+    title: str
+    what_we_do: str
+    why: str
+    formula: str | None
+    substitution: list[str]
+    results: dict[str, Any]
+    transition: str
+    what_it_means: str | None
+    pitfall: str | None
+    tables: list[TableOut]
+    bullets: list[str]
+
+
+class StepOut(BaseModel):
+    id: str
+    title: str
+    blocks: list[BlockDocOut]
+    tables: list[TableOut]
+    bullets: list[str]
+    paragraph: str | None
+    transition: str | None
+
+
+class OpeningOut(BaseModel):
+    bottom_line: str
+    flow: str
+    about: str | None
+    disclaimer: str
+    disclosure: str | None
+
+
+class ReportOut(BaseModel):
+    """The valuation report as a document: opening, steps, glossary. Same structure the Markdown
+    and the web page render."""
+
+    ticker: str
+    company_name: str
+    as_of: date
+    opening: OpeningOut
+    steps: list[StepOut]
+    glossary: list[list[str]]
+    sources: list[str]
+    notes: list[str]
+    stages_built: list[str]

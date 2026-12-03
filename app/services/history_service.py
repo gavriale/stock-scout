@@ -12,14 +12,20 @@ from typing import Any
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.clients.market_data.prices import PriceData
 from app.clients.sec import SecFilingClient
 from app.core.exceptions import CompanyNotFoundError
 from app.repositories import company_repo
 from app.services.config_loader import load_valuation_history_config
 from app.services.config_models import ValuationHistoryConfig
 from app.services.history_anomalies import Anomaly, detect_anomalies
-from app.services.history_calc import Block, Growth, analyse, build_columns
-from app.services.history_facts import HistoryFacts, extract_history
+from app.services.history_calc import Column, Growth, HistoryAnalysis, analyse, build_columns
+from app.services.history_facts import (
+    HistoryFacts,
+    adjust_shares_for_splits,
+    extract_history,
+)
+from app.services.report_doc import Block
 
 
 @dataclass
@@ -58,13 +64,45 @@ class HistoryReport:
     notes: list[str] = field(default_factory=list)
 
 
-def assemble_history(
-    ticker: str, company_name: str, payload: dict[str, Any], config: ValuationHistoryConfig
-) -> HistoryReport:
+@dataclass
+class HistoryContext:
+    """Everything computed from one company's SEC payload, kept for the later steps."""
+
+    facts: HistoryFacts
+    columns: list[Column]
+    analysis: HistoryAnalysis
+    anomalies: list[Anomaly]
+    notes: list[str]
+
+
+def prepare_history(
+    payload: dict[str, Any],
+    config: ValuationHistoryConfig,
+    splits: list[tuple[date, float]] | None = None,
+) -> HistoryContext:
     facts = extract_history(payload, config)
-    columns, notes = build_columns(facts)
-    analysis = analyse(columns, config, notes)
+    notes: list[str] = []
+    if splits:
+        changed = adjust_shares_for_splits(facts, splits)
+        if changed:
+            notes.append(
+                f"{changed} share counts were expressed in today's shares using the stock-split "
+                "list (Yahoo Finance), since SEC reports each count as it stood at the time."
+            )
+    columns, column_notes = build_columns(facts)
+    analysis = analyse(columns, config, column_notes)
     anomalies = detect_anomalies(columns, analysis.derived, config.thresholds)
+    return HistoryContext(facts, columns, analysis, anomalies, notes + column_notes)
+
+
+def history_report(
+    ticker: str,
+    company_name: str,
+    context: HistoryContext,
+    config: ValuationHistoryConfig,
+    price: PriceData | None = None,
+) -> HistoryReport:
+    facts, columns, analysis = context.facts, context.columns, context.analysis
     text = config.blocks["1"]
     return HistoryReport(
         ticker=ticker,
@@ -75,8 +113,8 @@ def assemble_history(
         data_what_we_do=text.what_we_do,
         data_why=text.why,
         data_transition=text.transition,
-        data_table=_data_table(facts, columns),
-        anomalies=anomalies,
+        data_table=_data_table(facts, columns, price),
+        anomalies=context.anomalies,
         columns=[
             ColumnReport(
                 label=c.label,
@@ -88,11 +126,19 @@ def assemble_history(
         growth=analysis.growth,
         blocks=analysis.blocks,
         metrics_missing=facts.metrics_missing,
-        notes=notes,
+        notes=context.notes,
     )
 
 
-def _data_table(facts: HistoryFacts, columns: list[Any]) -> list[DataRow]:
+def assemble_history(
+    ticker: str, company_name: str, payload: dict[str, Any], config: ValuationHistoryConfig
+) -> HistoryReport:
+    return history_report(ticker, company_name, prepare_history(payload, config), config)
+
+
+def _data_table(
+    facts: HistoryFacts, columns: list[Any], price: PriceData | None = None
+) -> list[DataRow]:
     years = [c.label for c in columns if c.label != "TTM"]
     has_ttm = any(c.label == "TTM" for c in columns)
     latest_end = facts.quarter_end or (
@@ -110,16 +156,11 @@ def _data_table(facts: HistoryFacts, columns: list[Any]) -> list[DataRow]:
             missing=not years,
             note=None if years else "SEC has no annual figures for this company.",
         ),
-        # No price source exists yet: the market-data clients return fundamentals, not a quote.
-        DataRow(
-            item="Price",
-            value=None,
-            source=None,
-            as_of=None,
-            missing=True,
-            note="No price source is configured for the report yet.",
-        ),
+        _price_row(price),
     ]
+    first_year_close = _first_year_close(facts, price)
+    if first_year_close is not None:
+        rows.append(first_year_close)
     cover = facts.cover_shares
     rows.append(
         DataRow(
@@ -140,3 +181,33 @@ async def build_history(db: Session, sec_client: SecFilingClient, ticker: str) -
         raise CompanyNotFoundError(f"Unknown ticker '{ticker.upper()}' -- is it in the seed lists?")
     payload = await sec_client.get_company_facts(company.cik)
     return assemble_history(company.ticker, company.name, payload, load_valuation_history_config())
+
+
+def _price_row(price: PriceData | None) -> DataRow:
+    if price is None:
+        return DataRow(
+            "Price",
+            None,
+            None,
+            None,
+            True,
+            "No price is available (price provider off or unreachable).",
+        )
+    return DataRow(f"Price ${price.quote.price:,.2f}", None, price.source, price.quote.as_of)
+
+
+def _first_year_close(facts: HistoryFacts, price: PriceData | None) -> DataRow | None:
+    """The price at the end of the first fiscal year shown (Buffett's dollar test, Step 9)."""
+    if price is None or not facts.fiscal_year_ends:
+        return None
+    year = min(facts.fiscal_year_ends)
+    end = facts.fiscal_year_ends[year]
+    bar = next((m for m in price.monthly if (m.on.year, m.on.month) == (end.year, end.month)), None)
+    if bar is None:
+        return None
+    return DataRow(
+        f"End-{year} price: ${bar.close:,.2f} (split-adjusted)",
+        None,
+        f"{price.source} monthly closes",
+        end,
+    )

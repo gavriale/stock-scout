@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.clients.embeddings import EmbeddingProvider, get_embedding_provider
 from app.clients.llm import LlmClient, get_llm_client
 from app.clients.market_data import MarketDataProvider, get_market_data_provider
+from app.clients.market_data.prices import PriceProvider, get_price_provider
 from app.clients.sec import SecFilingClient, get_sec_client
 from app.core.exceptions import CompanyNotFoundError
 from app.core.security import require_api_key
@@ -23,12 +24,14 @@ from app.schemas.filing import (
 from app.schemas.history import HistoryResponse
 from app.schemas.profile import CompanyListItem, ProfileBuilt, ProfileStatus
 from app.schemas.screen import CompanyScoreResponse, CompanyThemeScoreOut
+from app.schemas.valuation import ReportOut, ValuationRequest
 from app.services import (
     brief_service,
     filing_service,
     financials_service,
     history_service,
     profile_service,
+    valuation_service,
 )
 from app.services.config_loader import load_financial_metrics_config
 from app.services.financials_service import FinancialsResult
@@ -211,6 +214,28 @@ async def get_valuation_history(
     """
     report = await history_service.build_history(db, sec_client, ticker)
     return HistoryResponse.model_validate(asdict(report))
+
+
+@router.post("/{ticker}/valuation")
+async def build_valuation(
+    ticker: str,
+    request: ValuationRequest | None = None,
+    db: Session = Depends(get_db),
+    sec_client: SecFilingClient = Depends(get_sec_client),
+    prices: PriceProvider = Depends(get_price_provider),
+) -> ReportOut:
+    """The valuation report, a worked solution in the format docs/SKILL.md prescribes, as a
+    document: opening, steps (data, history, assumptions, DCF, margin of safety, reverse DCF, ...),
+    glossary. The body can override any assumption by ID (A1-A7); a value outside its usual range
+    needs a written reason or it is rejected (422). No model call is made: every figure is
+    arithmetic on SEC's numbers and the price.
+
+    POST because the body carries the assumptions; nothing is stored.
+    """
+    report = await valuation_service.build_valuation_report(
+        db, sec_client, prices, ticker, request or ValuationRequest()
+    )
+    return ReportOut.model_validate(asdict(report))
 
 
 @router.post("/{ticker}/brief")

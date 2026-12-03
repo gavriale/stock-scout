@@ -55,6 +55,8 @@ class HistoryMetricConfig(MetricConfig):
     # A company may legitimately not report it (no short-term investments, no current debt):
     # sums skip it and say so; it is not listed as a data gap.
     optional: bool = False
+    # An average over the period (weighted-average shares), not a total: no TTM arithmetic.
+    average: bool = False
 
 
 class HistoryThresholds(BaseModel):
@@ -100,3 +102,66 @@ class FinancialMetricsConfig(BaseModel):
     quarterly_forms: list[str] = ["10-Q"]
     period_match_tolerance_days: int = 15
     metrics: list[MetricConfig]
+
+
+# --- the valuation model (Steps 3-11): config/valuation_model.yaml ---------------------------
+
+
+class DiscountRateRule(BaseModel):
+    stable: float
+    risky: float
+    default: float
+    large_market_cap_billion: float
+    stable_positive_years: int
+    risky_lookback_years: int
+    risky_negative_years: int
+
+
+class AssumptionDefaults(BaseModel):
+    a1_years: int
+    growth_basis_years: int
+    haircut: float
+    growth_cap: float
+    terminal_growth: float
+    discount_rate: DiscountRateRule
+    terminal_multiple: dict[str, float]  # moat rating -> multiple
+    default_moat: str
+
+
+class AllowedRange(BaseModel):
+    min: float | None = None
+    max: float | None = None
+    hard: bool = False  # never accepted outside, even with a reason
+
+
+class SensitivityConfig(BaseModel):
+    g1_offsets_pp: list[float]
+    r_offsets_pp: list[float]
+    multiple_extremes: list[float]
+
+
+class ReverseDcfConfig(BaseModel):
+    lower: float
+    upper: float
+    iterations: int
+    reference_fcf_margin: float
+
+
+class OpeningConfig(BaseModel):
+    flow: str
+    disclaimer: str
+    disclosure_text: str  # {company} is filled in
+    disclosure_tickers: list[str]
+
+
+class ValuationModelConfig(BaseModel):
+    version: str
+    projection_years: int
+    defaults: AssumptionDefaults
+    min_justification_chars: int
+    ranges: dict[str, AllowedRange]
+    sensitivity: SensitivityConfig
+    reverse_dcf: ReverseDcfConfig
+    margin_of_safety_min: float
+    opening: OpeningConfig
+    blocks: dict[str, HistoryBlockText]

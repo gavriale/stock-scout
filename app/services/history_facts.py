@@ -9,7 +9,7 @@ Pure functions: no I/O, no DB. A figure no tag supports is absent from the resul
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -91,7 +91,7 @@ def extract_history(payload: dict[str, Any], config: ValuationHistoryConfig) -> 
                 point = _instant_at(entries[m.name], m, quarter_end)
                 if point is not None:
                     facts.quarter_instants[m.name] = point
-            elif m.kind == "duration":
+            elif m.kind == "duration" and not m.average:
                 fiscal_year = annual.get(m.name, {}).get(last_year)
                 ttm = _trailing_twelve_months(entries[m.name], m, fiscal_year, quarter_end, config)
                 if ttm is not None:
@@ -236,3 +236,45 @@ def _trailing_twelve_months(
 def _span(entry: _Entry) -> int:
     assert entry.start is not None
     return (entry.point.end - entry.start).days
+
+
+SHARE_METRICS = ("shares_balance_sheet", "shares_diluted")
+
+
+def adjust_shares_for_splits(facts: HistoryFacts, splits: list[tuple[date, float]]) -> int:
+    """Express every reported share count in today's shares, using the stock-split list.
+
+    SEC reports each count as it stood in the filing that contains it, before any LATER split. So a
+    count is multiplied by every split whose date is after the filing's date. Returns how many
+    figures were changed. With no splits (or none after a filing) nothing changes.
+    """
+
+    def factor(point: Point) -> float:
+        if point.filed is None:
+            return 1.0
+        out = 1.0
+        for on, ratio in splits:
+            if on > point.filed:
+                out *= ratio
+        return out
+
+    def adjusted(point: Point) -> Point:
+        f = factor(point)
+        return point if f == 1.0 else replace(point, value=point.value * Decimal(str(f)))
+
+    changed = 0
+    for name in SHARE_METRICS:
+        for year, point in list(facts.annual.get(name, {}).items()):
+            new = adjusted(point)
+            changed += new is not point
+            facts.annual[name][year] = new
+        quarter = facts.quarter_instants.get(name)
+        if quarter is not None:
+            new = adjusted(quarter)
+            changed += new is not quarter
+            facts.quarter_instants[name] = new
+    if facts.cover_shares is not None:
+        new = adjusted(facts.cover_shares)
+        changed += new is not facts.cover_shares
+        facts.cover_shares = new
+    return changed

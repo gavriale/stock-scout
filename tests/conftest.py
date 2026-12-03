@@ -63,6 +63,7 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 # provider over the network and get different (real) numbers. Tests that want another provider
 # override the `get_market_data_provider` dependency instead.
 settings.market_data_provider = "fixture"
+settings.price_provider = "fixture"  # the valuation report never reaches Yahoo from a test
 
 
 def _ensure_database() -> None:

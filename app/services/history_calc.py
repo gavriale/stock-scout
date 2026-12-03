@@ -18,6 +18,7 @@ from typing import Any
 
 from app.services.config_models import HistoryBlockText, ValuationHistoryConfig
 from app.services.history_facts import HistoryFacts
+from app.services.report_doc import Block
 
 BILLION = Decimal(1_000_000_000)
 TTM = "TTM"
@@ -38,6 +39,11 @@ class Column:
     d_and_a: float | None = None
     dividends_paid: float | None = None
     buybacks: float | None = None
+    acquisitions: float | None = None
+    buyback_shares: float | None = None
+    assets_current: float | None = None
+    liabilities_current: float | None = None
+    shares_diluted: float | None = None  # weighted average: a second, labelled share row
     equity: float | None = None
     cash: float | None = None  # cash and equivalents plus short-term investments
     debt: float | None = None  # current plus long-term debt
@@ -67,20 +73,6 @@ class Growth:
     years: int
     value_pct: float | None  # None when it cannot be computed
     reason: str | None = None
-
-
-@dataclass
-class Block:
-    id: str
-    title: str
-    what_we_do: str
-    why: str
-    formula: str | None
-    substitution: list[str]
-    results: dict[str, Any]
-    transition: str = ""  # how this result feeds the next step
-    what_it_means: str | None = None  # written later by the language-model step, with a citation
-    pitfall: str | None = None  # how the step can mislead; the same later step, when relevant
 
 
 @dataclass
@@ -143,6 +135,11 @@ def _column(label: str, get: Callable[[str], float | None]) -> Column:
         d_and_a=get("d_and_a"),
         dividends_paid=get("dividends_paid"),
         buybacks=get("buybacks"),
+        acquisitions=get("acquisitions"),
+        buyback_shares=get("buyback_shares"),
+        assets_current=get("assets_current"),
+        liabilities_current=get("liabilities_current"),
+        shares_diluted=get("shares_diluted"),
         equity=get("equity"),
         cash=None if cash is None else cash + (sti or 0.0),
         debt=sum(debt_parts) if debt_parts else None,

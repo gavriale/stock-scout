@@ -872,3 +872,22 @@ structured data, so it is plain code with no model call.
 - Fiscal years are named after the calendar year their last day falls in; a 52/53-week year that
   ends in early January would be named one year late.
 - Nothing is stored and nothing is cached: each request reads SEC again.
+
+## The valuation report, slice C: assumptions, DCF, margin of safety, reverse DCF (Steps 3-6)
+
+- **The assumption ledger** (`valuation_assumptions.py`) is the one place judgment enters. Every
+  assumption (A1 cash-flow base, A2/A3 growth, A4 discount rate, A5 terminal multiple, A6 shares,
+  A7 net cash) has a value, a reason and a source: a **rule default** from `valuation_model.yaml`
+  or an **override**. The code validates every value: outside its usual range it needs a written
+  reason, and some bounds are never crossed. The same gate will check a model-proposed adjustment.
+- **DCF** (`valuation_dcf.py`): project the cash flow 10 years (growth g1 for 5, g2 for 5), discount
+  each year by (1 + r)^t, add a terminal value (year-10 FCF × M, discounted), add net cash, divide by
+  shares. The terminal value is usually more than half of the total, which is why it is the fragile part.
+- **Reverse DCF**: the same function run backwards. Bisection (test the midpoint, keep the half that
+  still contains the target) finds the constant growth at which the DCF equals the price. It answers
+  "what must the market believe?" without guessing the future.
+- **Golden tests** feed the TSLA report's judgment calls through the ledger as overrides and
+  check base $49.81, bear $17.70, bull $315.06, both sensitivity grids, margin of safety −703%
+  and reverse growth 41.59%. The defaults are tested on their own.
+- **Live data does not reproduce 49.81** because SEC's D&A and debt differ from Alpha Vantage's
+  (see `docs/DECISIONS.md`); the formulas are the same.

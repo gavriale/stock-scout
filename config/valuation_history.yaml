@@ -33,6 +33,11 @@ thresholds:
 
 # Fixed wording of each block (the "what we do" and "why" lines of the reference report).
 blocks:
+  "2":
+    title: "Step 2: History (what the business has proven)"
+    what_we_do: Compute what the business has actually produced, year by year.
+    why: Value comes from cash, so the history of cash flow, returns and dilution bounds every assumption that follows.
+    transition: This is where judgment enters. We need to decide which cash-flow base to start from and at what rate it grows.
   "1":
     title: "Step 1: Data"
     what_we_do: Collect the annual statements, the last four quarters, and the price.
@@ -127,6 +132,8 @@ metrics:
       - us-gaap:DepreciationDepletionAndAmortization
       - us-gaap:DepreciationAmortizationAndAccretionNet
       - us-gaap:DepreciationAndAmortization
+      # Tesla reports "depreciation, amortization and impairment" under this tag in recent years.
+      - us-gaap:Depreciation
 
   # --- balance sheet (a value at one date: "instant") ---
   - name: equity
@@ -167,6 +174,10 @@ metrics:
     tags:
       - us-gaap:LongTermDebtNoncurrent
       - us-gaap:LongTermDebtAndCapitalLeaseObligations
+      # Last resort. Tesla reports its long-term (non-current) debt here; another company's
+      # LongTermDebt may include the current part, which would then be counted twice (see
+      # docs/DECISIONS.md).
+      - us-gaap:LongTermDebt
   - name: debt_total_reported
     label: Total debt as the company reports it (cross-check only)
     kind: instant
@@ -174,7 +185,7 @@ metrics:
     optional: true
     tags:
       - us-gaap:DebtLongtermAndShorttermCombinedAmount
-      - us-gaap:LongTermDebt
+      - us-gaap:DebtInstrumentCarryingAmount
   - name: dividends_paid
     label: Dividends paid
     kind: duration
@@ -190,6 +201,45 @@ metrics:
     optional: true
     tags:
       - us-gaap:PaymentsForRepurchaseOfCommonStock
+  - name: acquisitions
+    label: Acquisitions of businesses
+    kind: duration
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:PaymentsToAcquireBusinessesNetOfCashAcquired
+  - name: buyback_shares
+    label: Shares repurchased
+    kind: duration
+    unit: shares
+    optional: true
+    tags:
+      - us-gaap:StockRepurchasedAndRetiredDuringPeriodShares
+      - us-gaap:TreasuryStockSharesAcquired
+  # A weighted AVERAGE over the period, not a total: the trailing-twelve-months arithmetic does
+  # not apply, so it has no TTM value.
+  - name: shares_diluted
+    label: Diluted weighted-average shares
+    kind: duration
+    unit: shares
+    average: true
+    optional: true
+    tags:
+      - us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding
+  - name: assets_current
+    label: Current assets
+    kind: instant
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:AssetsCurrent
+  - name: liabilities_current
+    label: Current liabilities
+    kind: instant
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:LiabilitiesCurrent
   - name: shares_balance_sheet
     label: Shares outstanding (balance sheet)
     kind: instant

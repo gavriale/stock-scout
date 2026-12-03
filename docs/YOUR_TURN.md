@@ -378,3 +378,13 @@ verify it worked.
 
 3. **Break a golden number on purpose.** Change the tax rate in the YAML from 0.21 to 0.25 and run
    `pytest tests/unit/test_history_calc.py`. Which assertions fail, and why only those?
+
+## The valuation report, slice C
+
+1. **Break the gate on purpose.** `POST /companies/TSLA/valuation` with `{"overrides": {"A2": {"value": 0.4}}}`
+   gets a 422. Add a reason of 30+ characters and it passes. Why does the code insist on a reason
+   rather than silently capping the value at 15%?
+2. **Change a default.** Set the haircut in `config/valuation_model.yaml` to 0.5 and watch A2, A3 and
+   the DCF value move. Which of the two sensitivity grids tells you most about this company?
+3. **Re-derive one number by hand.** Take the year-1 line of Step 4 and the terminal-value line, and
+   check them with a calculator.

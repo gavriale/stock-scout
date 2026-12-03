@@ -62,3 +62,47 @@ def test_the_offline_default_gives_an_empty_history_not_an_error() -> None:
 
     assert response.status_code == 200
     assert isinstance(response.json()["columns"], list)
+
+
+# --- the full valuation report endpoint ---------------------------------------------------
+
+
+class GoldenSecClient(FixtureSecClient):
+    async def get_company_facts(self, cik: str) -> dict[str, Any]:
+        from tests.unit.golden_payload import golden_payload
+
+        return golden_payload()
+
+
+def test_valuation_endpoint_returns_the_report_document() -> None:
+    app.dependency_overrides[get_sec_client] = GoldenSecClient
+    body = {
+        "price": 400.0,
+        "overrides": {
+            "A2": {"value": 0.12, "reason": "The report cuts the 18.2% FCF CAGR to 12%."},
+            "A4": {"value": 0.11, "reason": "Cyclical company, dependence on one person."},
+            "A5": {"value": 16, "reason": "Narrow moat, with a premium for energy and software."},
+        },
+    }
+
+    response = client.post("/companies/LEU/valuation", json=body, headers=AUTH_HEADERS)
+
+    assert response.status_code == 200
+    report = response.json()
+    assert [s["id"] for s in report["steps"]][:6] == ["1", "2", "3", "4", "5", "6"]
+    step4 = next(s for s in report["steps"] if s["id"] == "4")
+    assert step4["blocks"][0]["results"]["value_per_share"] == pytest.approx(49.81, abs=0.02)
+    assert "price 400 was supplied by the caller" in " ".join(report["notes"])
+
+
+def test_an_override_outside_its_range_without_a_reason_is_a_422() -> None:
+    app.dependency_overrides[get_sec_client] = GoldenSecClient
+
+    response = client.post(
+        "/companies/LEU/valuation",
+        json={"overrides": {"A2": {"value": 0.4}}},
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["type"] == "AssumptionRejectedError"
