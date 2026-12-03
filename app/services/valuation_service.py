@@ -28,7 +28,15 @@ async def build_valuation_report(
 ) -> Report:
     company = await run_in_threadpool(company_repo.get_by_ticker, db, ticker)
     if company is None:
-        raise CompanyNotFoundError(f"Unknown ticker '{ticker.upper()}' -- is it in the seed lists?")
+        # Not one of the seeded companies: SEC's own ticker list decides whether it exists.
+        listed = await sec_client.resolve_ticker(ticker)
+        if listed is None:
+            raise CompanyNotFoundError(
+                f"Unknown ticker '{ticker.upper()}': SEC has no company listed under it."
+            )
+        return await build_report_for(
+            db, sec_client, prices, listed.ticker, listed.name, listed.cik, request
+        )
     return await build_report_for(
         db, sec_client, prices, company.ticker, company.name, company.cik, request, company.id
     )

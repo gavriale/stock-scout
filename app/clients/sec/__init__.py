@@ -1,4 +1,4 @@
-from app.clients.sec.base import FilingRef, SecFilingClient
+from app.clients.sec.base import FilingRef, SecFilingClient, TickerRef
 from app.clients.sec.edgar import EdgarSecClient
 from app.clients.sec.fixture import FixtureSecClient
 from app.config import settings
@@ -14,4 +14,4 @@ def get_sec_client() -> SecFilingClient:
     return FixtureSecClient()
 
 
-__all__ = ["FilingRef", "SecFilingClient", "get_sec_client"]
+__all__ = ["FilingRef", "SecFilingClient", "TickerRef", "get_sec_client"]

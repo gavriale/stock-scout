@@ -1,8 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import AskPage from "./AskPanel";
-import BriefsPage from "./BriefPanel";
-import Dashboard from "./Dashboard";
-import { BookIcon, ChatIcon, DocumentIcon, HomeIcon, KeyIcon, Logo, SearchIcon } from "./icons";
+import { BookIcon, KeyIcon, Logo, SearchIcon } from "./icons";
 import ValuationPage from "./ValuationPanel";
 import { links, useRoute, type Route } from "./nav";
 import { SessionProvider, useSession } from "./session";
@@ -11,10 +8,7 @@ import Settings from "./Settings";
 type NavItem = { page: Route["page"]; label: string; href: string; icon: ReactNode };
 
 const MAIN_NAV: NavItem[] = [
-  { page: "home", label: "Dashboard", href: links.home, icon: <HomeIcon /> },
-  { page: "briefs", label: "Briefs", href: links.briefs, icon: <DocumentIcon /> },
   { page: "valuation", label: "Valuation", href: links.valuation, icon: <BookIcon /> },
-  { page: "ask", label: "Ask the agent", href: links.ask, icon: <ChatIcon /> },
 ];
 const ACCOUNT_NAV: NavItem[] = [
   { page: "settings", label: "Settings", href: links.settings, icon: <KeyIcon /> },
@@ -37,7 +31,7 @@ function Sidebar({ current }: { current: Route["page"] }) {
       <div className="nav-group">{MAIN_NAV.map(renderItem)}</div>
       <p className="nav-heading">Account</p>
       <div className="nav-group">{ACCOUNT_NAV.map(renderItem)}</div>
-      <p className="side-note">Research leads from public data. Not investment advice.</p>
+      <p className="side-note">A learning exercise from public data. Not investment advice.</p>
     </nav>
   );
 }
@@ -62,13 +56,13 @@ function TopBar() {
     event.preventDefault();
     const ticker = (input.current?.value ?? "").trim().toUpperCase();
     if (!ticker) return;
-    window.location.hash = links.brief(ticker);
+    window.location.hash = links.valuationOf(ticker);
     if (input.current) input.current.value = "";
   }
 
   return (
     <header className="topbar">
-      <a className="brand" href={links.home}>
+      <a className="brand" href={links.valuation}>
         <Logo /> Stock Scout
       </a>
       <form className="search" onSubmit={search} role="search">
@@ -103,10 +97,7 @@ function Shell() {
       <TopBar />
       <Sidebar current={route.page} />
       <main className="content">
-        {route.page === "home" && <Dashboard />}
-        {route.page === "briefs" && <BriefsPage initialTicker={route.ticker} />}
         {route.page === "valuation" && <ValuationPage initialTicker={route.ticker} />}
-        {route.page === "ask" && <AskPage />}
         {route.page === "settings" && <Settings />}
       </main>
     </div>

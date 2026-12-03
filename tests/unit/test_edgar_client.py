@@ -143,3 +143,30 @@ def test_company_facts_404_becomes_upstream_provider_error() -> None:
 
     with pytest.raises(UpstreamProviderError):
         asyncio.run(client.get_company_facts("1836833"))
+
+
+def test_a_ticker_is_resolved_through_secs_ticker_list_and_the_list_is_fetched_once() -> None:
+    from app.clients.sec.edgar import EdgarSecClient as Client
+
+    Client._tickers = None  # the list is cached per process; start clean
+    calls: list[str] = []
+    listing = {
+        "0": {"cik_str": 1318605, "ticker": "TSLA", "title": "Tesla, Inc."},
+        "1": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, json=listing)
+
+    client = make_client(httpx.MockTransport(handler))
+
+    tsla = asyncio.run(client.resolve_ticker("tsla"))
+    aapl = asyncio.run(client.resolve_ticker("AAPL"))
+    nothing = asyncio.run(client.resolve_ticker("NOPE"))
+
+    assert tsla is not None and (tsla.cik, tsla.name) == ("0001318605", "Tesla, Inc.")
+    assert aapl is not None and aapl.cik == "0000320193"
+    assert nothing is None
+    assert len(calls) == 1 and calls[0].endswith("/files/company_tickers.json")
+    Client._tickers = None

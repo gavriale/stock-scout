@@ -20,6 +20,14 @@ class FilingRef(BaseModel):
     source_url: str
 
 
+class TickerRef(BaseModel):
+    """A company SEC knows by ticker: enough to ask for its facts."""
+
+    cik: str  # zero-padded to 10 digits
+    ticker: str
+    name: str
+
+
 class SecFilingClient(ABC):
     """Every source of SEC filings implements this -- the real EDGAR client
     or the offline fixture. Services depend on this interface only, so tests
@@ -46,3 +54,8 @@ class SecFilingClient(ABC):
         out the metrics we care about is a pure function in
         app/services/xbrl_facts.py, so it can be tested without a client.
         """
+
+    async def resolve_ticker(self, ticker: str) -> TickerRef | None:
+        """The company SEC lists under this ticker, or None. Clients that cannot look tickers up
+        (the offline fixture) keep this default, so an unknown ticker stays unknown."""
+        return None

@@ -11,8 +11,6 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/agent": API,
-      "/themes": API,
       "/companies": API,
       "/health": API,
     },

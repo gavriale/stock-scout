@@ -5,11 +5,12 @@ from typing import Any
 
 import httpx
 
-from app.clients.sec.base import FilingRef, SecFilingClient
+from app.clients.sec.base import FilingRef, SecFilingClient, TickerRef
 from app.config import settings
 from app.core.exceptions import FilingNotFoundError, UpstreamProviderError
 
 _SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
+_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 _ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik_int}/{accession_nodash}/{document}"
 
@@ -79,6 +80,22 @@ class EdgarSecClient(SecFilingClient):
 
     async def get_company_facts(self, cik: str) -> dict[str, Any]:
         return await self._get_json(_FACTS_URL.format(cik=cik.zfill(10)))
+
+    # SEC's ticker list changes rarely and is about a megabyte: fetched once per process.
+    _tickers: dict[str, TickerRef] | None = None
+
+    async def resolve_ticker(self, ticker: str) -> TickerRef | None:
+        if EdgarSecClient._tickers is None:
+            payload = await self._get_json(_TICKERS_URL)
+            EdgarSecClient._tickers = {
+                str(row["ticker"]).upper(): TickerRef(
+                    cik=str(row["cik_str"]).zfill(10),
+                    ticker=str(row["ticker"]).upper(),
+                    name=str(row["title"]),
+                )
+                for row in payload.values()
+            }
+        return EdgarSecClient._tickers.get(ticker.upper())
 
     async def _get_json(self, url: str) -> dict[str, Any]:
         response = await self._get(url)

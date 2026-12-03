@@ -154,3 +154,17 @@ vague, the call was made while building and is logged here, with what it affects
 - **Live Tesla does not reproduce the report's 49.81 / 315.06**, for the reasons in Slice A and D.
 - The browser was not available (Chrome extension disconnected), so the new page was verified by its
   tests, the production build, and live API calls (LEU and PL), not by looking at it.
+
+## The web app is valuation-only
+
+- **Asked for:** "I actually want it to be the single feature in the application, the Valuation and
+  that's it."
+- **Done:** the page has two entries, Valuation (the home page) and Settings (the API key). The
+  dashboard, the briefs page and the agent page were removed from `frontend/`, along with their tests
+  and the API functions only they used. An old link such as `#/briefs/PL` opens the valuation form.
+- **Any listed ticker works.** A ticker that is not in the database is looked up in SEC's own ticker
+  list (`company_tickers.json`, fetched once per process); if SEC lists it, the report is built from
+  its CIK, so TSLA works without being seeded. A ticker SEC does not list is a 404 that says so.
+- **Not done, on purpose:** the backend routes for briefs, the RAG pipeline, the agent and screening
+  are still there, with their tests. They are what the project is presented with, and deleting them
+  cannot be undone by a rebuild. Removing them is a separate, explicit step.

@@ -171,3 +171,34 @@ def test_a_bad_format_is_a_422() -> None:
     response = client.post("/companies/LEU/valuation?format=pdf", headers=AUTH_HEADERS)
 
     assert response.status_code == 422
+
+
+class ListedSecClient(GoldenSecClient):
+    """The offline client plus a ticker list, as SEC's would be."""
+
+    async def resolve_ticker(self, ticker: str):  # type: ignore[no-untyped-def]
+        from app.clients.sec import TickerRef
+
+        if ticker.upper() == "ZZTEST":
+            return TickerRef(cik="0000000999", ticker="ZZTEST", name="Zed Test Corp")
+        return None
+
+
+def test_a_ticker_outside_the_seeded_companies_is_resolved_through_sec() -> None:
+    app.dependency_overrides[get_sec_client] = ListedSecClient
+
+    response = client.post("/companies/zztest/valuation", headers=AUTH_HEADERS)
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["ticker"] == "ZZTEST" and report["company_name"] == "Zed Test Corp"
+    assert len(report["steps"]) == 11
+
+
+def test_a_ticker_nobody_lists_is_a_404_that_says_so() -> None:
+    app.dependency_overrides[get_sec_client] = ListedSecClient
+
+    response = client.post("/companies/QQQQ/valuation", headers=AUTH_HEADERS)
+
+    assert response.status_code == 404
+    assert "SEC has no company listed" in response.json()["error"]["message"]
