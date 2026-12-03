@@ -41,9 +41,14 @@ def bottom_line(name: str, valuation: Valuation, inversion: Inversion | None = N
     if price is None:
         return f"No price is available for {name}, so the report cannot compare value with price."
     if base is None:
+        worth = (
+            f"{name} is worth {num(valuation.market_cap, 1)} billion in the market"
+            if valuation.market_cap is not None
+            else f"the market cap of {name} cannot be computed (no share count)"
+        )
         return (
-            f"At {usd(price)}, {name} is worth {num(valuation.market_cap, 1)} billion in the "
-            "market. The assumption ledger is incomplete, so no DCF value is computed (see Step 3)."
+            f"At {usd(price)}, {worth}. The assumption ledger is incomplete, so no DCF value "
+            "is computed (see Step 3)."
         )
     value = base.value_per_share
     line = (

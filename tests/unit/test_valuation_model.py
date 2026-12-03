@@ -257,3 +257,18 @@ def test_without_a_price_the_dcf_still_runs_but_nothing_is_compared() -> None:
 
     assert valuation.base is not None
     assert valuation.margin_of_safety is None and valuation.reverse is None
+
+
+def test_a_missing_share_count_is_said_so_and_the_bottom_line_does_not_print_n_a() -> None:
+    from app.services.report_builder import bottom_line
+
+    columns = tsla_columns()
+    for c in columns:
+        c.shares = None
+    analysis = analysis_of(columns)
+    valuation = compute_valuation(analysis, PRICE, None, {}, None, MODEL)
+
+    assert valuation.ledger.value("A6") is None
+    assert "No share count is available" in valuation.ledger.items["A6"].reason
+    assert "n/a" not in bottom_line("Acme", valuation)
+    assert "cannot be computed (no share count)" in bottom_line("Acme", valuation)

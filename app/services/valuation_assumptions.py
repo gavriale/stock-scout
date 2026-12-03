@@ -141,12 +141,18 @@ def build_ledger(
         else f"No multiple is configured for the rating '{rating}'.",
     )
     shares_source = ttm or (years[-1] if years else None)
-    defaults["A6"] = (
-        shares_source.shares if shares_source else None,
-        "The cover-page share count (the newest count, including shares issued but unvested)."
-        if shares_source and shares_source.label == TTM
-        else "The balance-sheet share count of the latest fiscal year (no newer cover page).",
-    )
+    if shares_source is None or not shares_source.shares:
+        defaults["A6"] = (
+            None,
+            "No share count is available (neither a cover page nor a balance sheet).",
+        )
+    else:
+        defaults["A6"] = (
+            shares_source.shares,
+            "The cover-page share count (the newest count, including shares issued but unvested)."
+            if shares_source.label == TTM
+            else "The balance-sheet share count of the latest fiscal year (no newer cover page).",
+        )
     latest = ttm or (years[-1] if years else None)
     net_cash = None if latest is None else analysis.derived[latest.label].net_cash
     defaults["A7"] = (

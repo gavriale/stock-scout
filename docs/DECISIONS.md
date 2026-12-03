@@ -143,3 +143,14 @@ vague, the call was made while building and is logged here, with what it affects
 - **Not done**: the language-model step (interpretation, pitfalls that depend on the company, risk and
   moat research, a model that may adjust defaults within the allowed ranges), and a ticker outside the
   seeded universe through the endpoint (only through the script's `--cik`).
+
+## Known limits found on live runs (2026-12-03)
+
+- **Companies with several share classes** (checked on Planet Labs) can have no single
+  `dei:EntityCommonStockSharesOutstanding` value, so A6 and the market cap are missing and the report
+  stops at Step 3 with the reason. The report never substitutes a count. Not handled.
+- **Fiscal years that end off the calendar year** are named after the year of their last day (Planet
+  Labs: the year ended 2026-01-31 is "2026").
+- **Live Tesla does not reproduce the report's 49.81 / 315.06**, for the reasons in Slice A and D.
+- The browser was not available (Chrome extension disconnected), so the new page was verified by its
+  tests, the production build, and live API calls (LEU and PL), not by looking at it.

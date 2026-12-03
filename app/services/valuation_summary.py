@@ -218,7 +218,7 @@ def step11(
     ]
     pairs = practice(valuation, analysis, history, model)
     questions = [f"{n}. {q}" for n, (q, _) in enumerate(pairs, 1)]
-    bullets += ["Practice questions:", *questions, model.summary.invite]
+    bullets += (["Practice questions:", *questions] if questions else []) + [model.summary.invite]
     block = make_block(
         model,
         "11",
