@@ -406,3 +406,17 @@ verify it worked.
 2. **Add a ninth part.** Add a field to `Block` (for example `source`) and show it in both renderers.
    How many files change, and why that few?
 3. **Compare the two versions.** Build LEU in full and short mode and diff them.
+
+## The Claude step of the valuation report
+
+1. **Break a cap on purpose.** In `config/valuation_ai.yaml` set `max_turns: 2` and run
+   `pytest tests/unit/test_report_ai_parts.py -k turn_cap`. Then set `abort_usd` to 0.001 and run the
+   pipeline test for the budget. What does each failure tell the caller, and what is left undone?
+2. **Catch an invented number.** In `tests/unit/test_report_ai_pipeline.py` the fake writer says
+   "12.3 times". Change the value to something the data does contain (`8.0x`) and watch the field stop
+   being retried. Which three numbers does the validator never question, and why those?
+3. **Read what one report cost.** Run `python -m app.scripts.build_valuation_report TSLA --ai` with
+   `VALUATION_AI_PROVIDER=fake`, open the Notes at the end of the Markdown and find the cost lines.
+   Which stage would you make cheaper first, and what would you give up?
+4. **Overrule the model.** Send `{"overrides": {"A2": {"value": 0.05, "reason": "my view"}}}` with
+   `?ai=true` and see which value wins in Step 3.

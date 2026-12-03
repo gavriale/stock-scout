@@ -168,3 +168,86 @@ vague, the call was made while building and is logged here, with what it affects
 - **Not done, on purpose:** the backend routes for briefs, the RAG pipeline, the agent and screening
   are still there, with their tests. They are what the project is presented with, and deleting them
   cannot be undone by a rebuild. Removing them is a separate, explicit step.
+
+## The Claude step: research, assumptions, writer, validator
+
+Asked for on 2026-12-03, with a hard budget of $4 on the Anthropic account. Built entirely on a fake
+model; one live run on TSLA afterwards. Where the brief was silent, the call is here.
+
+**Budget and caps (all in `config/valuation_ai.yaml`, none in code)**
+- Model `claude-sonnet-5-5` for every stage. Prices ($2 / $10 per million tokens, cache write $2.50,
+  cache read $0.10, web search $0.01 each) are config, from the published prices cached 2026-11-03.
+  **Unverified:** the web-search price per request; the exact bill is the account's, not this meter's.
+- 12 model calls in the research loop, 8 web searches for the whole loop, abort past $2.00. The search
+  cap is enforced across turns by the loop (`max_uses` of one request is lowered as the budget runs
+  out, and the tool is removed at zero), because the API's `max_uses` only limits one request.
+- The running cost is printed after every model call; the same lines are in the report's notes.
+- `effort: medium` on every stage (output tokens are the expensive part). No fallback model: the
+  brief says Sonnet 5.5 for every step, so the API's refusal-fallback option is **not** enabled; a
+  refusal is an error.
+- Web search tool `web_search_20260209` (the type the current docs give for this model). Its code
+  execution (dynamic filtering) is documented as not billed beyond tokens; not checked on a bill.
+
+**Client.** `ClaudeAgentModel` is raw `httpx`, like `ClaudeLlmClient`, not the Anthropic SDK: it keeps
+one way of calling the API in the project, needs no new dependency and is tested with
+`httpx.MockTransport`. Transient 429/5xx/529 are retried twice; nothing else is, so a request that
+ran is never run twice.
+
+**Research agent.** A hand-written tool loop on the `AgentModel` interface (not LangGraph, which is the
+app's separate agent). Tools: `get_filing_text` (Items 1, 1A, 7), `get_computed_results`, web search,
+and `submit_research`, whose input schema *is* the output format (forced `tool_choice` is rejected by
+this model, so the submission is a tool the prompt asks for). A bad submission goes back as a tool
+error naming the problems (wrong number of risks, a citation that was not shown to the model, a short
+moat reason) and costs a turn. Citations must be a 10-K paragraph label the model was given, a URL its
+searches returned, or `computed`.
+- Cached per ticker per day in `reports/cache/` (git-ignored). A second report the same day costs no
+  research.
+- The 10-K goes in as tool results, so the rolling cache marker (moved to the newest block every
+  request) caches it after the first read. The system prompts never change, so they are cached too.
+- 10-K trimming: Item 1 to 14,000 characters, 1A to 16,000, 7 to 18,000 (about 12,000 tokens in all).
+  Rule: the first 6 paragraphs, then the paragraphs with the most keyword hits (list in config), in
+  original order, each labelled `[1A.12]`. No model decides what to keep.
+- If research fails (turn cap, bad output), the report is still built without it and says so; a
+  budget abort is never swallowed.
+
+**Anomalies.** The two judgment cases named in the brief were not detected by any rule, so two were
+added: `interest_income_overlap` (interest income at least 5% of operating cash flow while net cash is
+positive; needs the new optional metric `interest_income`, XBRL `InvestmentIncomeInterest`) and
+`dividend_noise` (the price data lists a dividend in the last 2 years while SEC reports none). They
+only detect; the research explains. They do not fire when their inputs are missing.
+
+**Assumption step.** One call. The model may adjust A1-A5 and set A1, A2, A3 and A5 for the bear and
+bull cases, each with a reason of at least 10 characters. A4, A6 and A7 are shared by the scenarios in
+the model that already exists, so "every assumption" means the four a scenario can vary; A6 and A7 are
+facts and are never adjusted. Every value goes through `validate_override` (ranges, hard bounds, the
+30-character reason outside a range); a rejected one leaves the default and is noted in the report.
+- User overrides win over the model's, for the ledger and for the scenarios.
+- The moat rating is the research's, unless the user gave one; it sets A5 through the existing rule
+  (a rating that differs from the ROIC rule needs its 30-character reason, else the rule's rating
+  stays and the report says so).
+- If the model's bear/base/bull are not in order, its scenario values are dropped, not repaired.
+- Bull case guidance is in the prompt, generally: if the research finds a business the price pays for
+  that is not yet in the numbers, the bull case must reflect it. Nothing about TSLA is in the code.
+
+**Writer and validator.** One call writes every block's what we do / why / what it means / pitfall /
+next, the history, moat, management and summary paragraphs, the note under "assumptions that move the
+result", 2-3 practice questions and the glossary. The code-built formula, substitution, result and
+tables are never touched.
+- Validator: each number in the text must match a provided number within the rounding it is written
+  with (and as a fraction/percent, or billions/trillions of one). Signs are ignored. Exempt: years,
+  whole numbers up to 20 (counts, horizons), IDs like A1 and g2, and "Step 2.3".
+- "Provided" numbers are the report's own, the configured thresholds, the model's assumption
+  adjustments, **and the numbers in the research** (they carry a citation). The brief says "computed";
+  letting cited research numbers through is the one liberty taken, because a report that cannot quote
+  the quarter's revenue it just researched is not useful. Everything else stays blocked.
+- One retry for only the failed fields, with the offending numbers listed; then the field is kept and
+  marked `[unverified: numbers not found in the data: ...]`. A glossary definition that fails is
+  dropped instead. Practice questions replace the template ones, so their reference answers are
+  cleared.
+- Short mode is unchanged: it drops why and pitfall when rendering.
+
+**Wiring.** `build_report_ai` in `report_builder.py`: research -> moat -> assumptions -> the report's
+numbers -> writer -> notes. Used only when asked: `POST .../valuation?ai=true` or
+`build_valuation_report --ai` (which also writes a JSON copy), and only if
+`VALUATION_AI_PROVIDER` is `claude` or `fake`; otherwise 503. The default report is still pure
+arithmetic. `compare_reference` prints the side-by-side with DATA / JUDGMENT / BUG labels.

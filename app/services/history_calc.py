@@ -38,6 +38,7 @@ class Column:
     sbc: float | None = None
     d_and_a: float | None = None
     dividends_paid: float | None = None
+    interest_income: float | None = None
     buybacks: float | None = None
     acquisitions: float | None = None
     buyback_shares: float | None = None
@@ -135,6 +136,7 @@ def _column(label: str, get: Callable[[str], float | None]) -> Column:
         sbc=get("sbc"),
         d_and_a=get("d_and_a"),
         dividends_paid=get("dividends_paid"),
+        interest_income=get("interest_income"),
         buybacks=get("buybacks"),
         acquisitions=get("acquisitions"),
         buyback_shares=get("buyback_shares"),

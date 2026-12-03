@@ -65,6 +65,8 @@ class HistoryThresholds(BaseModel):
     share_count_mismatch_ratio: float
     debt_mismatch_ratio: float
     split_suspect_ratio: float
+    interest_income_overlap_ratio: float = 0.05
+    dividend_noise_years: int = 2
 
 
 class HistoryBlockText(BaseModel):
@@ -210,3 +212,50 @@ class ValuationModelConfig(BaseModel):
     glossary: list[tuple[str, str]]
     opening: OpeningConfig
     blocks: dict[str, HistoryBlockText]
+
+
+class AiPricing(BaseModel):
+    input_per_mtok: float
+    output_per_mtok: float
+    cache_write_per_mtok: float
+    cache_read_per_mtok: float
+    web_search_per_request: float
+
+
+class AiLimits(BaseModel):
+    max_turns: int
+    max_web_searches: int
+    web_searches_per_request: int
+    effort: str
+    research_max_tokens: int
+    assumptions_max_tokens: int
+    writer_max_tokens: int
+    timeout_seconds: float
+    http_retries: int
+
+
+class AiFilingConfig(BaseModel):
+    items: list[str]
+    max_chars: dict[str, int]
+    keep_first_paragraphs: int
+    keywords: list[str]
+
+
+class AiValidatorConfig(BaseModel):
+    free_integer_max: int
+    year_min: int
+    year_max: int
+
+
+class ValuationAiConfig(BaseModel):
+    """config/valuation_ai.yaml: prices, caps and the 10-K trimming rules of the Claude step."""
+
+    version: str
+    model: str
+    pricing: AiPricing
+    budget_abort_usd: float
+    limits: AiLimits
+    web_search_tool_type: str
+    filing: AiFilingConfig
+    research_cache_dir: str
+    validator: AiValidatorConfig

@@ -229,6 +229,12 @@ async def build_valuation(
     mode: Literal["full", "short"] = Query(
         "full", description="short drops each step's why and pitfall and keeps the derivations"
     ),
+    ai: bool = Query(
+        False,
+        description="Add the Claude step: research, assumption adjustments and the written text. "
+        "Needs VALUATION_AI_PROVIDER=claude (spends money, within the caps in "
+        "config/valuation_ai.yaml) or fake.",
+    ),
     db: Session = Depends(get_db),
     sec_client: SecFilingClient = Depends(get_sec_client),
     prices: PriceProvider = Depends(get_price_provider),
@@ -236,13 +242,15 @@ async def build_valuation(
     """The valuation report, a worked solution in the format docs/SKILL.md prescribes, as a
     document: opening, steps (data, history, assumptions, DCF, margin of safety, reverse DCF, ...),
     glossary. The body can override any assumption by ID (A1-A7); a value outside its usual range
-    needs a written reason or it is rejected (422). No model call is made: every figure is
-    arithmetic on SEC's numbers and the price.
+    needs a written reason or it is rejected (422). Without `ai=true` no model call is made: every
+    figure is arithmetic on SEC's numbers and the price. With it, Claude researches the company,
+    adjusts the assumptions (the same range checks apply) and writes the text; every number in
+    its text is checked against the computed ones.
 
     POST because the body carries the assumptions; nothing is stored.
     """
     report = await valuation_service.build_valuation_report(
-        db, sec_client, prices, ticker, request or ValuationRequest()
+        db, sec_client, prices, ticker, request or ValuationRequest(), use_ai=ai
     )
     if format == "markdown":
         return PlainTextResponse(render_markdown(report, mode), media_type="text/markdown")

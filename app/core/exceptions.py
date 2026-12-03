@@ -71,3 +71,16 @@ class UpstreamProviderError(AppError):
     """
 
     status_code = 502
+
+
+class BudgetExceededError(AppError):
+    """The Claude step spent more than its configured cap (config/valuation_ai.yaml), so the run
+    was stopped. 402: the request is fine, it ran out of money."""
+
+    status_code = 402
+
+
+class ResearchIncompleteError(AppError):
+    """The research loop ended without a valid submission (turn cap, search cap or bad output)."""
+
+    status_code = 502

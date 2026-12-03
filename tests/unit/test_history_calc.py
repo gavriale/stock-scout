@@ -252,3 +252,23 @@ def test_fcf_margin_stability_is_reported(tsla: HistoryAnalysis) -> None:
     assert results["fcf_margin_max_year"] == "2022"
     assert results["fcf_margin_max_pct"] == pytest.approx(9.3, abs=0.05)
     assert results["fcf_margin_stdev_pct"] > 0
+
+
+def test_interest_income_overlap_and_dividend_noise_are_found_when_the_data_shows_them() -> None:
+    from datetime import date
+
+    columns = tsla_columns()
+    columns[-1].interest_income = 1.75  # TTM: about 9% of OCF, with 35 of net cash
+    analysis = analyse(columns, CONFIG, [])
+    noise = [(date(2026, 3, 31), 0.04), (date(2026, 6, 30), 0.03)]
+
+    found = {a.id: a for a in detect_anomalies(columns, analysis.derived, CONFIG.thresholds, noise)}
+
+    assert "1.750" in found["interest_income_overlap"].detail
+    assert found["interest_income_overlap"].values["net_cash"] == pytest.approx(35.029, abs=5e-4)
+    assert "2 dividend payment(s)" in found["dividend_noise"].detail
+
+    columns[-1].dividends_paid = 0.5  # SEC shows a payment too: a real dividend, not noise
+    columns[-1].interest_income = 0.1  # and the interest is too small to matter
+    again = {a.id for a in detect_anomalies(columns, analysis.derived, CONFIG.thresholds, noise)}
+    assert "dividend_noise" not in again and "interest_income_overlap" not in again

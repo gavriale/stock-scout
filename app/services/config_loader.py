@@ -10,6 +10,7 @@ from app.services.config_models import (
     FinancialMetricsConfig,
     ScoringConfig,
     ThemeConfig,
+    ValuationAiConfig,
     ValuationHistoryConfig,
     ValuationModelConfig,
 )
@@ -61,3 +62,11 @@ def load_valuation_model_config() -> ValuationModelConfig:
 def load_brief_config() -> BriefConfig:
     path = Path(settings.brief_config_path)
     return BriefConfig.model_validate(yaml.safe_load(path.read_text()))
+
+
+@lru_cache
+def load_valuation_ai_config() -> ValuationAiConfig:
+    path = Path(settings.valuation_ai_config_path)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["budget_abort_usd"] = data.pop("budget")["abort_usd"]  # flatten: one number, one name
+    return ValuationAiConfig.model_validate(data)

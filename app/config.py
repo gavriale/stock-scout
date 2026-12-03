@@ -97,6 +97,11 @@ class Settings(BaseSettings):
     financial_metrics_config_path: str = "config/financial_metrics.yaml"
     valuation_history_config_path: str = "config/valuation_history.yaml"
     valuation_model_config_path: str = "config/valuation_model.yaml"
+    valuation_ai_config_path: str = "config/valuation_ai.yaml"
+    # The Claude step of the valuation report (research, assumptions, writer): "off" (default, the
+    # report is pure arithmetic), "fake" (canned replies, offline) or "claude" (REQUIRES
+    # ANTHROPIC_API_KEY and spends money: see config/valuation_ai.yaml for the caps).
+    valuation_ai_provider: str = "off"
     themes_config_dir: str = "data/themes"
     universe_data_dir: str = "data/universe"
 

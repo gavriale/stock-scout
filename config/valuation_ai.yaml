@@ -1,0 +1,58 @@
+# The valuation report's Claude step (research agent, assumption step, writer, validator).
+# Everything that costs money or limits a run is here, never in code. Edit this file to change a
+# price, a cap or how much of the 10-K is read -- no code change needed.
+version: "v1"
+
+model: claude-sonnet-5-5
+
+# USD per million tokens, and per web search. Source: Anthropic's published prices for this model
+# (cached 2026-11-03). A 5-minute cache write costs 1.25x the input price; a cache read 0.1x of
+# the base price for this model. Web search is billed per request, on top of the tokens.
+pricing:
+  input_per_mtok: 2.00
+  output_per_mtok: 10.00
+  cache_write_per_mtok: 2.50
+  cache_read_per_mtok: 0.10
+  web_search_per_request: 0.01
+
+budget:
+  abort_usd: 2.00 # the run stops with an error as soon as the running cost passes this
+
+limits:
+  max_turns: 12 # model calls in the research loop (every request counts, tool round trips too)
+  max_web_searches: 8 # for the whole research loop
+  web_searches_per_request: 4 # max_uses of one request; the loop lowers it as the budget runs out
+  effort: medium # output_config.effort for every stage (low | medium | high)
+  research_max_tokens: 8000 # per request in the research loop (thinking counts)
+  assumptions_max_tokens: 5000
+  writer_max_tokens: 24000 # the JSON of every block's text; thinking counts
+  timeout_seconds: 420
+  http_retries: 2 # transient 429/5xx/529 on one request
+
+web_search_tool_type: web_search_20260209 # dynamic filtering; code execution is not billed extra
+
+# Which 10-K Items are read, and how much of each goes to the model. Longer Items are trimmed to the
+# paragraphs that matter most: the opening of the Item, plus the paragraphs with the most
+# `keywords` hits. Paragraphs keep their order and a label such as [1A.12] the model cites.
+filing:
+  items: ["1", "1A", "7"]
+  max_chars: { "1": 14000, "1A": 16000, "7": 18000 }
+  keep_first_paragraphs: 6 # the start of an Item says what it is about
+  keywords:
+    [
+      revenue, segment, customers, competition, competitors, margin, growth, capital expenditures,
+      cash flow, liquidity, regulation, regulatory, supply, demand, price, pricing, backlog,
+      autonomy, autonomous, robot, energy, storage, software, subscription, dilution, award,
+      stock-based compensation, restricted, debt, credit facility, guidance, expect, plan,
+      production, capacity, tariff, concentration, litigation, going concern,
+    ]
+
+# Research results are stored per ticker per day, so asking twice costs nothing the second time.
+research_cache_dir: reports/cache
+
+# Numbers that need no match with the data when the writer uses them: whole numbers up to this
+# are counts and horizons ("three years", "10-year"), and years are always fine.
+validator:
+  free_integer_max: 20
+  year_min: 1900
+  year_max: 2100

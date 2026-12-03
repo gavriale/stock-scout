@@ -29,6 +29,8 @@ thresholds:
   capex_to_da_surge: 2.0 # CapEx at least this many times depreciation and amortization
   share_count_mismatch_ratio: 0.02 # cover-page vs balance-sheet shares differ by more than this
   debt_mismatch_ratio: 0.10 # reported total debt vs current + long-term debt differ by more than this
+  interest_income_overlap_ratio: 0.05 # interest income at least this share of operating cash flow, with net cash
+  dividend_noise_years: 2 # price data shows a dividend in the last N years while SEC reports none
   split_suspect_ratio: 1.8 # shares between two years change by this factor or more: probably a split
 
 # Fixed wording of each block (the "what we do" and "why" lines of the reference report).
@@ -194,6 +196,14 @@ metrics:
     tags:
       - us-gaap:PaymentsOfDividends
       - us-gaap:PaymentsOfDividendsCommonStock
+  - name: interest_income
+    label: Interest income
+    kind: duration
+    unit: USD
+    optional: true
+    tags:
+      - us-gaap:InvestmentIncomeInterest
+      - us-gaap:InvestmentIncomeInterestAndDividend
   - name: buybacks
     label: Share buybacks
     kind: duration

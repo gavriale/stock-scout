@@ -300,6 +300,18 @@ def step7(
             "ratio": inversion.ratio,
             "rules_passed": sum(1 for _, _, ok in inversion.rules if ok),
             "rules_total": len(inversion.rules),
+            "scenario_inputs": {
+                k: {
+                    "a1": s[k].inputs.a1,
+                    "g1": s[k].inputs.g1,
+                    "g2": s[k].inputs.g2,
+                    "r": s[k].inputs.r,
+                    "multiple": s[k].inputs.multiple,
+                    "shares": s[k].inputs.shares,
+                    "net_cash": s[k].inputs.net_cash,
+                }
+                for k in ("bear", "base", "bull")
+            },
         },
         tables=[risk_table, table, rules],
         bullets=bullets,

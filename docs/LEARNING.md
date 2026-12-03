@@ -918,3 +918,28 @@ structured data, so it is plain code with no model call.
 - **Short mode** is a property of the document, not of the arithmetic: the same numbers, less teaching.
 - **`format` and `mode` are query parameters** on one POST endpoint; FastAPI returns the Markdown as a
   plain `Response` and skips response validation for it.
+
+## The Claude step of the valuation report
+
+- **Three jobs, three different shapes.** Research is an *agent loop* (the model chooses tools over
+  several turns). The assumption step is one structured call. The writer is one big call with a
+  validator behind it. Use the simplest shape that does the job; only the first needs a loop.
+- **The loop is a `while`.** Ask, run the tools the model asked for, send the results back, repeat,
+  with caps on turns, searches and dollars. A cap that lives in the loop (not in a prompt) cannot be
+  talked around.
+- **Tool use as structured output.** The final answer is a tool call (`submit_research`) whose input
+  schema is the format you want. The code validates it and, if wrong, returns an error the model can
+  read and fix. This is how to get JSON you can trust without regexing prose.
+- **Prompt caching** is a prefix match. Keep the system prompt identical (nothing dated or
+  company-specific in it), and move one cache marker to the newest block each request, so everything
+  already said is read at a tenth of the price. `usage` tells you what was read from the cache.
+- **Server tools** (web search) run on the provider's side inside one request; their results come
+  back as blocks you must send back unchanged. `pause_turn` means "continue", not "done".
+- **Never let the model do the arithmetic.** Code computes; the model chooses inputs and writes words.
+  The validator then checks every number in the words against the computed ones, retries once, and
+  marks what still fails. Trust, but verify mechanically.
+- **Model proposes, code disposes.** The model's assumption changes pass the same range gate as a
+  user's, a user's value always wins, and an out-of-order scenario is dropped rather than repaired.
+- **Fakes make this affordable.** 40+ tests exercise the whole thing, including the caps and the retry,
+  with no key and no cost. The fake is an implementation of the same interface, in the same way a
+  mock repository stands in for a database in Spring or .NET.

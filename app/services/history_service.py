@@ -79,6 +79,7 @@ def prepare_history(
     payload: dict[str, Any],
     config: ValuationHistoryConfig,
     splits: list[tuple[date, float]] | None = None,
+    dividends: list[tuple[date, float]] | None = None,
 ) -> HistoryContext:
     facts = extract_history(payload, config)
     notes: list[str] = []
@@ -91,7 +92,7 @@ def prepare_history(
             )
     columns, column_notes = build_columns(facts)
     analysis = analyse(columns, config, column_notes)
-    anomalies = detect_anomalies(columns, analysis.derived, config.thresholds)
+    anomalies = detect_anomalies(columns, analysis.derived, config.thresholds, dividends)
     return HistoryContext(facts, columns, analysis, anomalies, notes + column_notes)
 
 

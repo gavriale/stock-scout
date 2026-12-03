@@ -203,10 +203,10 @@ summary .t { flex: 1; min-width: 0; }
   <header class="top">
     <div class="eyebrow">Stock Scout · learning guide</div>
     <h1>Stock Scout, explained</h1>
-    <p class="lede">Four ways in. <b>Slices</b> walks through what each slice built, the files to read, the Python ideas next to their Java and C# counterparts, and the exercises. <b>RAG deep-dive</b> explains retrieval-augmented generation on its own, with measurements from this project. <b>Agents deep-dive</b> does the same for tool calling, LangChain and LangGraph. <b>Jargon</b> is a searchable glossary of the terms used. Tick items as you go; progress is saved in this browser.</p>
+    <p class="lede">Five ways in. <b>Slices</b> walks through what each slice built, the files to read, the Python ideas next to their Java and C# counterparts, and the exercises. <b>Study plan</b> is the five-week route to understanding the whole system, starting with a map of its three journeys. <b>RAG deep-dive</b> explains retrieval-augmented generation on its own, with measurements from this project. <b>Agents deep-dive</b> does the same for tool calling, LangChain and LangGraph. <b>Jargon</b> is a searchable glossary of the terms used. Tick items as you go; progress is saved in this browser.</p>
   </header>
   <div class="layout">
-  <nav class="tabs" aria-label="Sections"><div class="modes" id="modes"><button class="mode" type="button" data-mode="slices" aria-pressed="true">Slices</button><button class="mode" type="button" data-mode="rag" aria-pressed="false">RAG deep-dive</button><button class="mode" type="button" data-mode="agent" aria-pressed="false">Agents deep-dive</button><button class="mode" type="button" data-mode="jargon" aria-pressed="false">Jargon</button></div><div class="tablist" role="tablist" id="tablist"></div></nav>
+  <nav class="tabs" aria-label="Sections"><div class="modes" id="modes"><button class="mode" type="button" data-mode="slices" aria-pressed="true">Slices</button><button class="mode" type="button" data-mode="plan" aria-pressed="false">Study plan</button><button class="mode" type="button" data-mode="rag" aria-pressed="false">RAG deep-dive</button><button class="mode" type="button" data-mode="agent" aria-pressed="false">Agents deep-dive</button><button class="mode" type="button" data-mode="jargon" aria-pressed="false">Jargon</button></div><div class="tablist" role="tablist" id="tablist"></div></nav>
   <main id="main"></main>
   </div>
 </div>
@@ -1315,7 +1315,193 @@ return "I stopped after max_steps without an answer"</code></pre>
 }
 ];
 SLICES.push(...AGENT);
-const groupOf = (s) => (s.rag ? "rag" : s.agent ? "agent" : s.jargon ? "jargon" : "slices");
+/* ---------- Study plan: the five-week plan from docs/STUDY_PLAN.md ---------- */
+// reading: [file, why]; doing: [label, text]; teach: question strings. All three are tickable.
+const PLAN = [
+{
+  id: "plan0", plan: true, tab: "How to work", sub: "the rhythm", intro: true,
+  title: "How to work through the plan",
+  goal: "Go from \"it works\" to \"I can explain every part and defend every choice\". About 1.5 to 2 hours a day for five weeks. Deployment and authentication come after this. The time estimates are guesses, so stay on a topic until it clicks.",
+  how: [
+    "<b>Read</b> the files listed, in the order listed, slowly. Ask for a line-by-line walk-through whenever a line is unclear.",
+    "<b>Run</b> it. Every week has experiments, almost all of them free (no model tokens).",
+    "<b>Break</b> it. Change one thing (a number, a query, a line) and predict what happens before running it. A wrong prediction is the most valuable moment of the week.",
+    "<b>Teach back.</b> Each week ends with questions. Answer them out loud or in writing, without looking, then have them checked. An answer you cannot give is the thing to re-read."
+  ],
+  paid: "Steps marked 💲 are optional and cost about 5 cents each (one brief, or one agent request). Everything else costs no tokens.",
+  notes: "Keep a notes file of your own: one page per week, in your own words. The notes are the real output.",
+  help: [
+    "<b>Walk-throughs:</b> \"go through <code>runner.py</code> with me line by line.\"",
+    "<b>Teach-back checks:</b> give your answers and get told what is missing or wrong.",
+    "<b>Quizzes</b> from the Jargon tab or from the questions here.",
+    "<b>Break-it sessions:</b> a deliberate bug planted for you to find with the tests and traces.",
+    "<b>Pairing on exercises</b>, so you write the code and it is reviewed.",
+    "<b>Stop the explanation</b> whenever it uses a word you cannot define. That word goes in the glossary."
+  ]
+},
+{
+  id: "plan1", plan: true, tab: "Map", sub: "days 1 to 3",
+  title: "The map: the three journeys through the system",
+  goal: "Before any detail, learn the three journeys. Everything else hangs on them.",
+  journeys: [
+    ["Screen", "POST /themes/{slug}/screen", "fetch market data, score each company against config/scoring.yaml, store results", "scores and active/rejected"],
+    ["Brief", "POST /companies/{ticker}/profile", "screen check, download 10-K, fetch figures, retrieve passages, model writes cited claims, cache", "a stored, cited brief"],
+    ["Agent", "POST /agent/ask", "a model decides which of the above to call, reads results, answers", "an answer plus its steps"]
+  ],
+  reading: [
+    ["README.md (three Mermaid diagrams)", "Day 1. Then the Overview tab of this guide."],
+    ["app/routers/themes.py → app/services/screening_service.py → app/repositories/screen_repo.py", "Day 2. The Screen chain. Write down file and function names in order. Do not go inside any function yet."],
+    ["app/routers/companies.py (POST /{ticker}/profile) → app/services/profile_service.py → onward", "Day 2. The Brief chain. Follow the calls out of <code>profile_service.py</code> yourself; the <code>GET</code> twin shows the free stored-brief path. Mark every place the chain crosses into <code>app/clients/</code>."],
+    ["app/routers/agent.py → app/agent/ (see docs/AGENT.md)", "Day 3. The Agent chain. Note which tools the agent has and what each one calls."]
+  ],
+  doing: [
+    ["Draw (day 3)", "Close everything and draw the whole system on one page from memory: three journeys, layers, and the external edges. Compare with the README diagrams and write down what you got wrong."],
+    ["Look (free)", "Open <code>http://localhost:8000/docs</code> (Swagger UI) to see every router in one place."]
+  ],
+  teach: [
+    "What is the difference between a router, a service and a repository here?",
+    "Why is the database layer synchronous while the HTTP clients are async?",
+    "Why does the agent call the same API the web page does instead of calling the services directly?"
+  ]
+},
+{
+  id: "plan2", plan: true, tab: "Week 1", sub: "text to vectors",
+  title: "Week 1: under RAG, from text to searchable vectors",
+  goal: "Explain, with a concrete example, how a 10-K becomes something a question can search.",
+  reading: [
+    ["app/services/filing_parser.py (135)", "HTML to text, then split into Items."],
+    ["app/services/chunker.py (45)", "Cutting a section into chunks. The whole function fits on a screen."],
+    ["app/clients/embeddings/base.py, sentence_transformer.py, fake.py", "One interface, two implementations. Notice why a fake exists (tests, and no model download)."],
+    ["app/models/filing.py (67)", "The <code>filing_chunk</code> table, the vector column and its HNSW index."],
+    ["app/repositories/filing_repo.py (126)", "<code>search_chunks</code> (the <code>&lt;=&gt;</code> cosine distance) and <code>get_chunks</code>."],
+    ["app/services/filing_service.py (181)", "Ingestion end to end, and why it is idempotent."]
+  ],
+  doing: [
+    ["Run (free)", "Ingest is already done for PL and LEU. In psql (<code>docker compose exec db psql -U stockscout</code>) look at PL's chunk 252: <code>select chunk_index, length(text), left(text, 300) from filing_chunk where chunk_index = 252;</code> Find the revenue sentence inside it. This is the chunk that retrieval missed."],
+    ["Run (free)", "Call <code>GET /companies/PL/filings/search?q=...</code> with five questions of your own. Predict the top chunk before you look."],
+    ["Run (free)", "In a Python shell, embed three sentences with the real model and compute their cosine similarities by hand. Make one pair a paraphrase and one pair unrelated."],
+    ["Break it", "Run the chunker on a section with <code>max_chars</code> of 300, 1,500 and 5,000 and look at what lands in each chunk. Then re-ingest nothing; reason about what each size does to a query."]
+  ],
+  teach: [
+    "What exactly is stored for a chunk, and what does the vector represent?",
+    "Why is cosine similarity used, and what does a similarity of 0.7 tell you? (RAG chapter 4: a score does not tell you whether the answer is there.)",
+    "What does the HNSW index do, and what would happen without it?",
+    "Why are tables a problem, and where do the numbers come from instead (<code>xbrl_facts.py</code>)?",
+    "Why does the parser fail on Intel's and Microsoft's 10-Ks, and what would fixing it involve?"
+  ]
+},
+{
+  id: "plan3", plan: true, tab: "Week 2", sub: "evals, PL failure",
+  title: "Week 2: RAG quality, evals and the PL failure",
+  goal: "Understand how we know whether retrieval works, and walk through the Planet Labs story as an example of how real systems fail.",
+  reading: [
+    ["docs/RAG.md", "Completely, including the Round 2 section on revenue drivers."],
+    ["app/services/retrieval_eval.py (180)", "hit@k, MRR, the chance baseline, tune/holdout."],
+    ["app/services/keyword_rank.py (67)", "BM25 and reciprocal rank fusion, in one short file."],
+    ["app/scripts/tune_retrieval.py, tune_section.py, tune_hybrid.py", "How experiments are run."],
+    ["data/eval/*.yaml", "How a question is labelled with the exact phrase that proves a right answer."],
+    ["config/brief.yaml", "How each section chooses vector search or keywords."],
+    ["This guide: RAG chapter 8 and its three Optimization records", "Retrieval tuning."]
+  ],
+  doing: [
+    ["Run (free)", "<code>python -m app.scripts.tune_hybrid</code> (needs the filings in <code>data/eval/real/</code>). Read the table row by row and explain each cell. Find the two keyword misses (Walmart, Rocket Lab)."],
+    ["Run (free)", "Run it again with <code>--chunk-size 3000</code>. Predict first which rows change."],
+    ["Break it", "Edit the keyword list in <code>data/eval/real_revenue_section.yaml</code>: remove \"revenue increased\" and predict which companies fall out of the top 3. Run it."],
+    ["Build", "Add one new company to the revenue eval: download its 10-K, find the sentence that states what drove revenue, label it, and see whether the adopted method finds it. This teaches more than any reading."],
+    ["Exercises", "From <code>docs/YOUR_TURN.md</code>: overlap between chunks, and the BGE query prefix."]
+  ],
+  teach: [
+    "Explain hit@3, MRR and the chance baseline. Why does 17 questions make one question worth 11 points?",
+    "What is overfitting in this setting, and how did the tune/holdout split guard against it? Where did we still leak? (The keywords were written after reading some answers.)",
+    "Why did keyword search beat vector search for revenue drivers but would probably lose for the business summary?",
+    "Why did 3,000-character chunks look like a fix on four companies and then not on twelve?",
+    "In your own words: what went wrong with PL's empty section, in order, from the question to the empty output?"
+  ]
+},
+{
+  id: "plan4", plan: true, tab: "Week 3", sub: "grounded writing",
+  title: "Week 3: from retrieval to grounded writing",
+  goal: "Understand how the system makes a model write only what it can cite, and how it avoids paying twice.",
+  reading: [
+    ["config/brief.yaml, then app/services/config_models.py and config_loader.py", "Configuration as data."],
+    ["app/services/brief_sources.py (274)", "Turning passages and figures into numbered, citable sources."],
+    ["app/services/brief_llm.py (87)", "The system prompt, the user prompt, and parsing the reply."],
+    ["app/services/brief_service.py (334)", "Gather, write, validate, store, and <code>find_stored_brief</code>."],
+    ["app/services/brief_cache.py (54) and app/models/brief.py", "What goes into the cache key."],
+    ["app/clients/llm/claude.py (70)", "A model call is just an HTTP POST. Read how."],
+    ["app/services/profile_service.py (165)", "The \"get a brief\" workflow beside the agent."],
+    ["docs/AGENT.md, Failure handling section", "A preview of week 4."]
+  ],
+  doing: [
+    ["Run (free)", "Request the extractive brief and the stored Claude brief for PL (<code>GET /companies/PL/profile</code>). Compare them section by section. Open a citation and find its passage in the filing."],
+    ["Run (free)", "In a Python shell, call <code>brief_cache.brief_cache_key</code> for PL, change one config value and call it again. See the key change."],
+    ["Run 💲 (optional, about 5 cents)", "Build one brief for a company with none stored (for example RKLB) from the page. Read the token counts, then read the claims and find any that were dropped."],
+    ["Break it", "Make the fake model (<code>app/clients/llm/fake.py</code>) return a citation that does not exist, and see which test catches it and what the brief shows instead. (<code>tests/unit/test_brief_llm.py</code> and <code>tests/integration/test_brief_endpoint.py</code> show the pattern.)"],
+    ["Exercises", "From <code>docs/YOUR_TURN.md</code>: a rewrite button, and saying why a stored brief is stale."]
+  ],
+  teach: [
+    "What stops the model inventing a fact? Name each layer: the prompt, the numbered sources, the parser, the validator.",
+    "What belongs in a cache key, and what happens if something is missing from it? (Stale briefs.)",
+    "Why is the extractive mode never stored?",
+    "Why is \"no claim survives\" reported as <code>not_supported</code> instead of filled in?",
+    "What is the difference between retrieval being wrong and the model being wrong, and how would you tell them apart from a single bad brief?"
+  ]
+},
+{
+  id: "plan5", plan: true, tab: "Week 4", sub: "agents, LangGraph",
+  title: "Week 4: agents, LangChain and LangGraph",
+  goal: "Understand what a tool-calling agent really is, what LangChain and LangGraph do for us, and what they hide.",
+  reading: [
+    ["app/agent/prompt.py (33)", "The instructions the agent is given."],
+    ["app/agent/tools.py (295)", "Tools as typed functions, error payloads, output compaction."],
+    ["app/agent/model.py (30)", "The model adapter."],
+    ["app/agent/runner.py (173)", "<code>create_agent</code>, streaming, the recursion limit, and how results are collected. The file that touches LangChain and LangGraph."],
+    ["app/agent/trace.py (77) and a few files from logs/agent/", "Inside the container: <code>/code/logs/agent</code>."],
+    ["app/agent/eval.py (145) and data/eval/agent_questions.yaml", "How the agent is evaluated."],
+    ["app/agent/api_client.py", "Why the agent calls the HTTP API."],
+    ["docs/AGENT.md, and this guide's Agents tab (7 chapters)", "Completely."],
+    ["LangChain and LangGraph docs for create_agent, messages, tools and graphs", "Read these after the code, so you know what you are looking for."]
+  ],
+  doing: [
+    ["Run (free)", "Read three real traces. For each model call, write down what it decided and why, and how many tokens it used. Compare with the run you paid for: four model calls, 16,736 input tokens, 1,612 output."],
+    ["Run (free)", "<code>pytest tests/unit/test_agent_runner.py -v</code> and read the scripted model in <code>tests/unit/agent_fakes.py</code>. Explain how a test can drive an agent with no real model."],
+    ["Run 💲 (optional, about 5 cents each)", "<code>python -m app.agent \"Which Space names pass the screen?\"</code>, then a question the tools cannot answer, to see failure handling. Get a token estimate first."],
+    ["Build", "In a scratch file outside <code>app/</code> (for example <code>learning/graph_by_hand.py</code>), write the same agent loop with an explicit LangGraph <code>StateGraph</code>: a model node, a tools node, and the conditional edge between them. Run it against the scripted model. This is how <code>create_agent</code> stops being a black box."],
+    ["Exercises", "From <code>docs/YOUR_TURN.md</code>: stream the agent's steps, stop a run when the tab closes, and give the agent's brief tool a confirm step."]
+  ],
+  teach: [
+    "Draw the loop: what is the state, what does each node do, and when does it stop?",
+    "Where does the agent's cost come from, and why does it grow with the number of steps? Why did the last call cost 10,704 input tokens?",
+    "What is tool-result compaction, and what does it trade away?",
+    "What can go wrong that tests cannot show? (Prompt injection through filing text, a tool that writes with no approval, a model that skips a tool.)",
+    "When should this system use the agent, and when plain code, as the brief page does? Give your own answer."
+  ]
+},
+{
+  id: "plan6", plan: true, tab: "Week 5", sub: "fit + capstone",
+  title: "Week 5: how the pieces fit, and defending the design",
+  goal: "Hold the whole system in your head and justify its trade-offs. When the capstone feels easy, you are ready for deployment and authentication.",
+  reading: [
+    ["app/main.py, app/config.py, app/db/*, app/core/*", "Wiring, settings, errors, auth."],
+    ["screening_service.py, xbrl_facts.py, financials_service.py, data_notice.py, app/clients/market_data/ (incl. statements.py)", "The services and clients you have not yet read."],
+    ["One test from each layer, and tests/conftest.py", "Unit, integration, an agent test with a scripted model, a frontend test. Say what each protects and how it could still miss a bug. <code>conftest.py</code> explains the test database."],
+    ["frontend/src/api.ts", "Only this file, to see the contract the web page depends on."]
+  ],
+  doing: [
+    ["Trace", "Follow one request all the way through with logging on (for example <code>GET /companies/PL/profile</code>): router, service, repository, SQL."],
+    ["Break it", "Make a small change of your own in each layer and make a test fail on purpose, then fix it."],
+    ["Capstone", "Write a one-page architecture note in your own words: the three journeys, where the model is and is not used, where money is spent, where data can be stale, and the three biggest risks."]
+  ],
+  teach: [
+    "Why pgvector and not a separate vector database?",
+    "Why is RAG hand-built here and the agent built with LangChain? What would change if you used LangChain for retrieval?",
+    "What would break first at 100 companies, at 100 users, at a larger model?",
+    "Where would you add authentication so that it protects the agent's write tools?"
+  ]
+}
+];
+SLICES.push(...PLAN);
+const groupOf = (s) => (s.rag ? "rag" : s.agent ? "agent" : s.jargon ? "jargon" : s.plan ? "plan" : "slices");
 /* ---------- Jargon: terms used in this project and in AI engineering ---------- */
 const JARGON_CATS = ["Models & prompts", "RAG & retrieval", "Agents & tools", "Evaluation", "Reliability & testing", "SEC & finance"];
 // [term, also called, area, plain definition, where it shows up in Stock Scout, related terms]
@@ -1429,7 +1615,16 @@ const JARGON = [
   ["Statement-style query", "document-style query", 1, `A search query written the way the answer is worded in the document (for example "increased million to million compared to the prior year, primarily due to") instead of as a question or keywords. Embeddings match similarity of wording, so it can land closer to the right passage.`, `The wording adopted for the revenue-drivers and changes-vs-prior-year sections.`, ["Query rewriting", "HyDE"]],
   ["N+1 query", "", 4, `Running one query to list N items, then one more query for each item: 1 + N round trips where one or two would do. Grows with the data.`, `The per-company cache check in Slice 1, fixed with one batched query.`, ["Cache key"]],
   ["TTL", "time to live, expiry", 4, `How long a stored result is trusted before it is thrown away or refreshed. Simple, but serves stale data until it expires, or refreshes when nothing changed.`, `Not used for briefs: their cache key changes when their inputs change, instead.`, ["Cache key"]],
-  ["Prompt caching", "", 0, `A provider feature that reuses a repeated prompt prefix (system prompt, tool definitions, fixed context) at lower cost on later calls. It makes repeated text cheaper; it does not remove calls or output tokens.`, `Not used here; noted as a complementary lever for the agent.`, ["Token", "Input / output tokens"]],
+  ["Prompt caching", "", 0, `A provider feature that reuses a repeated prompt prefix (system prompt, tool definitions, fixed context) at lower cost on later calls. It makes repeated text cheaper; it does not remove calls or output tokens.`, `Used in the valuation report's research loop: the system prompts and the conversation so far are cached.`, ["Token", "Input / output tokens", "Cache breakpoint", "Cache read / write tokens"]],
+  ["Cache breakpoint", "cache marker, cache_control", 0, `A marker on one block of a request that says: cache everything up to here. A request may carry at most four.`, `One on the system prompt, and one that moves to the newest block of the research loop's conversation each request (a rolling breakpoint).`, ["Prompt caching", "Cache read / write tokens"]],
+  ["Cache read / write tokens", "", 0, `The two cache counts in a model reply's usage: tokens written to the cache (billed at 1.25 times the input price) and tokens read from it (a tenth of it). Ordinary input tokens exclude both.`, `The cost meter prices each separately and prints them after every call.`, ["Prompt caching", "Input / output tokens", "Cost cap"]],
+  ["Cost cap", "budget guard", 4, `A limit on spending that the code checks after every model call and that stops the run with an error when it is passed. A limit written only in a prompt can be ignored; one in code cannot.`, `The Claude step aborts past $2.00, 12 turns and 8 web searches, all in config/valuation_ai.yaml.`, ["Turn cap", "Cache read / write tokens"]],
+  ["Turn cap", "step limit", 2, `The most model calls a tool loop may make before it is stopped, so a model that keeps asking for tools cannot run forever.`, `12 for the research loop; on the last turns the model is told to submit.`, ["Cost cap", "Tool loop"]],
+  ["Tool loop", "agent loop", 2, `Ask the model, run the tools it asked for, send the results back, repeat until it answers. Written by hand here, as a plain while loop.`, `The research agent: filing text, computed results, web search, then a submission.`, ["Turn cap", "Server tool", "Structured output"]],
+  ["Server tool", "server-side tool", 2, `A tool the provider runs inside one request (web search is one), instead of your code. Its results come back as blocks that must be sent back unchanged; a reply of pause_turn means continue.`, `Web search in the research loop, capped across turns by the loop itself.`, ["Tool loop", "Tool"]],
+  ["Structured output", "tool as output format", 0, `Getting JSON you can trust: the answer is a tool call whose input schema is the format, so the code validates it and can send an error back for the model to fix.`, `submit_research is such a tool; a wrong number of risks or an unshown citation comes back as an error and costs a turn.`, ["Tool loop", "Number check"]],
+  ["Number check", "grounding check", 4, `Mechanical test that every number in model-written text matches a number the code computed (within the rounding it is written with), so the model's text cannot contain an invented figure. Failures are retried once, then marked unverified.`, `The report's validator; it exempts years, small counts, assumption IDs and step references.`, ["Structured output", "Cost cap"]],
+  ["Effort", "output_config.effort", 0, `A setting that trades the model's thoroughness against tokens spent: low, medium or high. Thinking tokens are billed as output.`, `Medium for every stage of the Claude step, to keep the output bill down.`, ["Token", "Cost cap"]],
   ["Tool-result compaction", "progressive disclosure", 2, `Shrinking what a tool returns before the model sees it (cap lengths, drop fields, mark every cut), because tool results are re-read, and billed, on every later round.`, `<code>compact_brief</code>: 600 characters per item, 14 items per section, newest first.`, ["Token", "Trace", "Tool"]],
   ["Optimization record", "", 3, `This guide's standard explanation of any optimization: what, why, how the approach was chosen, why not another way, which known issue it solves, the result and the trade-off.`, `Under the tab each optimization belongs to.`, ["Ablation", "Regression"]]
 ];
@@ -1536,6 +1731,35 @@ const compaction = {
   tradeoff: `The model sees citation labels rather than full citation objects, text beyond 600 characters is cut (marked), and items past 14 are omitted (counted). The cap is a judgement from one filing.`
 };
 
+const claudeStepRecords = [{
+  title: "Prompt caching in the valuation report's research loop",
+  what: `The research loop's requests: the system prompts never change (nothing dated or company-specific in them), and one cache marker moves to the newest block of the conversation on every request, so the 10-K text and every earlier turn are read from the provider's cache.`,
+  why: `The research loop re-sends the whole conversation each turn, and the 10-K text (about 12,000 tokens) is part of it. Without caching it is paid at full price on every turn after the first.`,
+  how: `Reasoned from the billing rule (a cache read costs a tenth of an input token, a cache write 1.25 times) and from the loop's shape: the prefix only grows, so a marker on the last block always sits at the end of a prefix the previous request already wrote. Earlier markers are removed so a request never exceeds the four the API allows.`,
+  notAnother: `<ul class="plain"><li><b>No caching:</b> the simplest, and the most expensive for a loop that re-reads the same filing.</li><li><b>Top-level automatic caching:</b> would also work; the explicit marker was kept so the code shows where the cache boundary is.</li><li><b>Summarising the filing once and dropping the original:</b> spends tokens, and a summary can lose the paragraph a citation points to.</li><li><b>One long request instead of a loop:</b> the web searches need turns.</li></ul>`,
+  issue: `&quot;Cost runaway&quot; (agent chapter 6): many rounds that each re-read a large input.`,
+  result: `Not yet measured at the time of writing; the live run's cache-read and cache-write tokens are in the report's notes and are written up in docs/DECISIONS.md. <b>Not measured:</b> the same run without caching.`,
+  tradeoff: `A cache entry lives about five minutes, so a loop that pauses longer pays full price again. The first request that writes the cache costs 25% more than an uncached one.`
+}, {
+  title: "Trimming the 10-K to Items 1, 1A and 7, and to their most relevant paragraphs",
+  what: `What the research agent reads of the filing: only Items 1 (business), 1A (risk factors) and 7 (MD&amp;A), each cut to a character cap (14,000, 16,000 and 18,000) by keeping the opening paragraphs and the paragraphs with the most keyword hits, in their original order, each labelled such as [1A.12].`,
+  why: `A full 10-K is hundreds of thousands of tokens, and every token read is billed again on each turn. The model needs the business, the risks and management's discussion, not the exhibits and notes.`,
+  how: `A rule rather than a model: score each paragraph by keyword hits (the list is in config), always keep the start of the Item (it says what the Item is about), fill the cap with the best-scoring paragraphs, and mark each gap. The labels are stable, so a citation points at the same paragraph whether or not the text was trimmed.`,
+  notAnother: `<ul class="plain"><li><b>Send the whole filing:</b> several times the budget for one report.</li><li><b>Ask a model to pick the passages:</b> spends tokens to save tokens, and its choice cannot be inspected.</li><li><b>Vector search per question (the RAG pipeline):</b> built for the brief, but the research loop needs a fixed reading of three Items, not an answer to one question.</li><li><b>Take the first N characters of each Item:</b> loses the later risks and the results discussion.</li></ul>`,
+  issue: `&quot;Chunks too large and mixed&quot; and cost growth (RAG chapter 6, agent chapter 6): input the model does not need still costs tokens.`,
+  result: `Tested on a synthetic filing: the cap is respected, the opening and the keyword paragraphs are kept, order is preserved, and the gaps are marked. <b>Not measured:</b> how much of what a human analyst would cite survives on a real 10-K; the live run's token counts show what was read.`,
+  tradeoff: `A paragraph without a configured keyword can be dropped even when it matters, and the keyword list is tuned by judgment, not measured. The model cannot cite what was cut.`
+}, {
+  title: "Storing the research for a ticker for the day",
+  what: `The validated research (business, risks, moat, anomaly explanations, the URLs searched) is written to <code>reports/cache/research-TICKER-DATE.json</code> and read back for any report of the same ticker on the same day.`,
+  why: `The research is the expensive stage (many turns, web searches), and building the same company's report twice in a day, with different overrides or in short mode, would pay for it twice. The research does not depend on the user's overrides.`,
+  how: `Keyed by ticker and date only, because the research depends on neither the assumptions nor the price. Only a research that passed validation is stored.`,
+  notAnother: `<ul class="plain"><li><b>The database (like the stored briefs):</b> a migration and a model for a file that is read whole and has no queries.</li><li><b>An in-memory cache:</b> lost on restart, per worker.</li><li><b>A longer time limit:</b> news and results change, and a day is the unit the report is dated in.</li></ul>`,
+  issue: `&quot;Briefs are not stored&quot; (the same issue, for this stage): asking again re-paid every call.`,
+  result: `Tested: a second build on the same day makes no research call and gives identical numbers. <b>Not measured:</b> the saving in dollars on a real company.`,
+  tradeoff: `A day-old research can miss that day's news; delete the file to refresh. The file is local to one machine and is not shared between server workers on different hosts.`
+}];
+
 const optimizationRecords = {
   slice1: [{
     title: "One query for the cache check instead of one per company",
@@ -1557,7 +1781,7 @@ const optimizationRecords = {
     result: `Measured live on LEU: the first request took 13.3 s and 2,634 input / 1,608 output tokens; the second took 0.04 s with no model call and identical content. Two mutations (disable the lookup; make the key ignore the figures) each made the matching tests fail.`,
     tradeoff: `A stored brief never expires by time, so a better model does not refresh it on its own (use <code>refresh=true</code>). Forgetting to bump <code>BRIEF_LOGIC_VERSION</code> after a change to source-building code would serve stale briefs.`
   }],
-  slice6: [compaction],
+  slice6: [compaction, ...claudeStepRecords],
   agent5: [compaction],
   rag8: [{
     title: "Rewording the search queries of three brief sections",
@@ -1606,8 +1830,10 @@ const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, 
 
 function progress(slice) {
   const keys = [];
-  slice.reading.forEach((_, i) => keys.push(slice.id + ":r" + i));
-  slice.exercises.forEach((_, i) => keys.push(slice.id + ":e" + i));
+  (slice.reading || []).forEach((_, i) => keys.push(slice.id + ":r" + i));
+  (slice.exercises || []).forEach((_, i) => keys.push(slice.id + ":e" + i));
+  (slice.doing || []).forEach((_, i) => keys.push(slice.id + ":d" + i));
+  (slice.teach || []).forEach((_, i) => keys.push(slice.id + ":t" + i));
   const n = keys.filter(isDone).length;
   return { n, total: keys.length };
 }
@@ -1650,6 +1876,34 @@ function renderSlice(slice, idx) {
   return h;
 }
 
+function renderPlan(s, idx) {
+  const group = SLICES.filter((x) => x.plan), at = group.indexOf(s);
+  const prev = group[at - 1], next = group[at + 1];
+  let h = '<div class="pill">' + (s.intro ? "start here" : s.sub) + "</div><h2>" + s.title + '</h2><p class="lede" style="color:var(--muted)">' + s.goal + "</p>";
+  if (s.intro) {
+    h += "<h2>The four steps of every topic</h2><ol class=\"plain\">" + s.how.map((x) => "<li>" + x + "</li>").join("") + "</ol>";
+    h += '<div class="callout" style="margin-top:14px"><h3>Notes and paid steps</h3><p>' + s.notes + "</p><p style=\"margin:0\">" + s.paid + "</p></div>";
+    h += "<h2>How Claude can help</h2><ul class=\"plain\">" + s.help.map((x) => "<li>" + x + "</li>").join("") + "</ul>";
+    h += "<h2>The weeks</h2><div class=\"timeline\">" + group.filter((x) => !x.intro).map((x) => '<button class="tl" data-go="' + x.id + '"><span class="id">' + x.tab + "<small>" + x.sub + "</small></span><span><strong>" + x.title.replace(/^Week \d: /, "") + '</strong><span class="d">' + x.goal + "</span></span></button>").join("") + "</div>";
+  } else {
+    const p = progress(s);
+    h += '<div class="bar"><span id="bar-txt-' + s.id + '">' + p.n + " of " + p.total + ' checked off</span><div class="track"><div class="fill" id="bar-' + s.id + '" style="width:' + (p.total ? Math.round(100 * p.n / p.total) : 0) + '%"></div></div></div>';
+    if (s.journeys) {
+      h += '<h2>The three journeys</h2><div class="tbl"><table><thead><tr><th>Journey</th><th>Starts at</th><th>What happens</th><th>Ends at</th></tr></thead><tbody>' +
+        s.journeys.map((j) => "<tr><td><b>" + j[0] + "</b></td><td><code>" + esc(j[1]) + "</code></td><td>" + esc(j[2]) + "</td><td>" + esc(j[3]) + "</td></tr>").join("") + "</tbody></table></div>";
+    }
+    h += "<h2>Read, in order</h2><p class=\"sec-note\">Read slowly. Tick each file when you can explain it line by line.</p>";
+    h += stepList(s, "r", s.reading, (r) => '<div class="files"><code>' + esc(r[0]) + "</code></div><p>" + r[1] + "</p>");
+    h += "<h2>Do</h2><p class=\"sec-note\">Predict what will happen before you run or change anything. 💲 steps are optional and cost about 5 cents.</p>";
+    h += stepList(s, "d", s.doing, (d) => "<h3>" + d[0] + "</h3><p>" + d[1] + "</p>");
+    h += "<h2>Teach back</h2><p class=\"sec-note\">Answer without looking, in your own words, then have the answers checked. Tick a question once you can.</p>";
+    h += stepList(s, "t", s.teach, (t) => "<p>" + t + "</p>");
+  }
+  h += '<div class="pager">' + (prev ? '<button class="btn" data-go="' + prev.id + '">← ' + prev.tab + "</button>" : "<span></span>") +
+    (next ? '<button class="btn" data-go="' + next.id + '">' + next.tab + " →</button>" : "<span></span>") + "</div>";
+  return h;
+}
+
 function renderOverview() {
   let h = '<h2>What this project is</h2><p>Stock Scout screens companies inside investment themes (nuclear energy, AI, quantum computing, silicon photonics, robotics, space), reads their SEC filings, and is now produces cited research briefs, and is heading toward an agent that drives it all. The output is a set of research leads, not investment advice.</p>';
   h += '<p>It is also a teaching codebase. The aim is code you can explain line by line, so conventional wins over clever. Each slice is built end to end, tested, committed, documented here, and then it stops.</p>';
@@ -1663,10 +1917,11 @@ function renderOverview() {
     slice4b: "Five-section brief, every statement cited. Works with no LLM.",
     slice6: "A model chooses which endpoint to call, with retries, a step limit and a trace."
   };
-  SLICES.filter((s) => !s.overview && !s.rag && !s.agent && !s.jargon).forEach((s) => {
+  SLICES.filter((s) => !s.overview && !s.rag && !s.agent && !s.jargon && !s.plan).forEach((s) => {
     h += '<button class="tl" data-go="' + s.id + '"><span class="id">' + s.tab + "<small>" + (s.commit ? s.commit.split(" ")[0] : "") + "</small></span><span><strong>" + s.title + '</strong><span class="d">' + blurbs[s.id] + "</span></span></button>";
   });
   h += "</div>";
+  h += '<h2>Study plan</h2><p class="sec-note">A five-week route to understanding the whole system. Start with the map of the three journeys (days 1 to 3).</p><div class="timeline">' + SLICES.filter((s) => s.plan).map((s) => '<button class="tl" data-go="' + s.id + '"><span class="id">' + s.tab + "<small>" + s.sub + "</small></span><span><strong>" + s.title + "</strong></span></button>").join("") + "</div>";
   h += '<h2>RAG deep-dive</h2><p class="sec-note">Eight chapters on retrieval-augmented generation, independent of the slice order, using numbers measured on this project.</p><div class="timeline">' + SLICES.filter((s) => s.rag).map((s) => '<button class="tl" data-go="' + s.id + '"><span class="id">' + s.tab.split(" · ")[0] + '<small>chapter</small></span><span><strong>' + s.title + '</strong><span class="d">' + s.sub + '</span></span></button>').join("") + "</div>";
   h += '<h2>Agents deep-dive</h2><p class="sec-note">Seven chapters on tool calling, LangChain and LangGraph, failure handling, tracing and evaluation, using this project\'s agent.</p><div class="timeline">' + SLICES.filter((s) => s.agent).map((s) => '<button class="tl" data-go="' + s.id + '"><span class="id">' + s.tab.split(" · ")[0] + '<small>chapter</small></span><span><strong>' + s.title + '</strong><span class="d">' + s.sub + '</span></span></button>').join("") + "</div>";
   h += '<h2>Jargon</h2><p class="sec-note">Plain-English definitions of the AI-engineering terms used here (evals, harness, chunking, top-k, and more), each with where it appears in this project.</p><div class="timeline"><button class="tl" data-go="jargon1"><span class="id">Glossary<small>search</small></span><span><strong>Terms used in this project</strong><span class="d">Search, or filter by area.</span></span></button></div>';
@@ -1691,7 +1946,7 @@ SLICES.forEach((s) => {
   const p = document.createElement("section");
   p.className = "panel"; p.id = "panel-" + s.id; p.hidden = true;
   p.setAttribute("role", "tabpanel"); p.setAttribute("aria-labelledby", "tab-" + s.id);
-  p.innerHTML = s.overview ? renderOverview() : s.jargon ? renderJargon() : s.rag || s.agent ? renderRag(s) : renderSlice(s, SLICES.indexOf(s));
+  p.innerHTML = s.overview ? renderOverview() : s.jargon ? renderJargon() : s.plan ? renderPlan(s) : s.rag || s.agent ? renderRag(s) : renderSlice(s, SLICES.indexOf(s));
   main.appendChild(p);
 });
 
@@ -1720,7 +1975,7 @@ function show(id, fromHash) {
 
 document.addEventListener("click", (e) => {
   const m = e.target.closest("[data-mode]");
-  if (m) { show(store.get("ss-last-" + m.dataset.mode) || (m.dataset.mode === "rag" ? "rag1" : m.dataset.mode === "agent" ? "agent1" : m.dataset.mode === "jargon" ? "jargon1" : "overview")); return; }
+  if (m) { show(store.get("ss-last-" + m.dataset.mode) || (m.dataset.mode === "rag" ? "rag1" : m.dataset.mode === "agent" ? "agent1" : m.dataset.mode === "jargon" ? "jargon1" : m.dataset.mode === "plan" ? "plan1" : "overview")); return; }
   const go = e.target.closest("[data-go]");
   if (go) { show(go.dataset.go); return; }
   const act = e.target.closest("[data-act]");

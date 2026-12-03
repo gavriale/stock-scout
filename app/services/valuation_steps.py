@@ -62,9 +62,11 @@ def step3(valuation: Valuation, config: ValuationModelConfig) -> Step:
         bullets=bullets,
     )
     set_by = [a.source for a in valuation.ledger.items.values()]
+    adjusted = sum(1 for src in set_by if src == "model adjustment")
     block.headline = (
         f"{len(IDS)} assumptions: {set_by.count('rule default')} from rules, "
         f"{set_by.count('override')} overridden"
+        + (f", {adjusted} adjusted by the model" if adjusted else "")
     )
     return Step("3", config.blocks["3"].title, [block], transition=config.blocks["3"].transition)
 

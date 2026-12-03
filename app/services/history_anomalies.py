@@ -9,6 +9,7 @@ Thresholds come from config/valuation_history.yaml. A rule whose inputs are miss
 """
 
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from app.services.config_models import HistoryThresholds
@@ -30,7 +31,10 @@ def _n(x: float) -> str:
 
 
 def detect_anomalies(
-    columns: list[Column], derived: dict[str, Derived], thresholds: HistoryThresholds
+    columns: list[Column],
+    derived: dict[str, Derived],
+    thresholds: HistoryThresholds,
+    dividends: list[tuple[date, float]] | None = None,
 ) -> list[Anomaly]:
     found: list[Anomaly] = []
     found += _tax_benefit(columns, thresholds)
@@ -38,6 +42,8 @@ def detect_anomalies(
     found += _share_count_mismatch(columns, thresholds)
     found += _debt_mismatch(columns, thresholds)
     found += _shares_not_split_adjusted(columns, thresholds)
+    found += _interest_income_overlap(columns, derived, thresholds)
+    found += _dividend_noise(columns, thresholds, dividends)
     return found
 
 
@@ -181,5 +187,75 @@ def _shares_not_split_adjusted(columns: list[Column], t: HistoryThresholds) -> l
             ),
             handling="Share growth over the period is not computed.",
             values={"year": year},
+        )
+    ]
+
+
+def _interest_income_overlap(
+    columns: list[Column], derived: dict[str, Derived], t: HistoryThresholds
+) -> list[Anomaly]:
+    """Interest income sits inside operating cash flow, and the cash that earns it is added again
+    as net cash in the DCF: a small double count. Detected by size; whether it matters is a
+    judgment the language-model step explains."""
+    latest = columns[-1] if columns else None
+    if latest is None or not latest.interest_income or not latest.ocf or latest.ocf <= 0:
+        return []
+    net_cash = derived[latest.label].net_cash
+    if net_cash is None or net_cash <= 0:
+        return []
+    if latest.interest_income / latest.ocf < t.interest_income_overlap_ratio:
+        return []
+    return [
+        Anomaly(
+            id="interest_income_overlap",
+            title="Interest income",
+            detail=(
+                f"Interest income is {_n(latest.interest_income)} ({latest.label}), included in "
+                f"operating cash flow ({_n(latest.ocf)}), and the cash that earns it is also "
+                f"counted as net cash ({_n(net_cash)})."
+            ),
+            handling=(
+                "Left as is: the double count is small next to the value. Noted so it is not "
+                "missed."
+            ),
+            values={
+                "period": latest.label,
+                "interest_income": latest.interest_income,
+                "ocf": latest.ocf,
+                "net_cash": net_cash,
+            },
+        )
+    ]
+
+
+def _dividend_noise(
+    columns: list[Column], t: HistoryThresholds, dividends: list[tuple[date, float]] | None
+) -> list[Anomaly]:
+    """The price data lists a dividend, but SEC reports no dividend payment in the same years."""
+    years = [int(c.label) for c in columns if c.label != TTM]
+    if not dividends or not years:
+        return []
+    first_year = max(years) - t.dividend_noise_years + 1
+    recent = [(d, a) for d, a in dividends if d.year >= first_year]
+    if not recent:
+        return []
+    recent_columns = [c for c in columns if c.label == TTM or int(c.label) >= first_year]
+    if any(c.dividends_paid for c in recent_columns):
+        return []  # SEC reports a payment too: a real dividend
+    total = sum(a for _, a in recent)
+    return [
+        Anomaly(
+            id="dividend_noise",
+            title="Dividend in the price data",
+            detail=(
+                f"The price data lists {len(recent)} dividend payment(s) since {recent[0][0]} "
+                f"(total {_n(total)} per share), but SEC reports no dividend paid in the same "
+                "period."
+            ),
+            handling=(
+                "Treated as noise in the data field and ignored by the model; SEC's cash-flow "
+                "statement decides."
+            ),
+            values={"dates": [str(d) for d, _ in recent], "per_share_total": total},
         )
     ]
