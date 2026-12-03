@@ -891,3 +891,21 @@ structured data, so it is plain code with no model call.
   and reverse growth 41.59%. The defaults are tested on their own.
 - **Live data does not reproduce 49.81** because SEC's D&A and debt differ from Alpha Vantage's
   (see `docs/DECISIONS.md`); the formulas are the same.
+
+## The valuation report, slice D: Steps 7-11
+
+- **Inversion** (Munger): ask what ruins the investment instead of what makes it work. Three DCFs
+  (bear, base, bull) with their own cash-flow base, growth and terminal multiple; a probability-weighted
+  expected value; a maximum buy price (E[V] × 0.7); and four pass/fail rules on the numbers. The
+  default probabilities (25/50/25) are placeholders the reader is meant to change.
+- **Moat** is the one step where a rule only *proposes*: ROIC above 15% in most years is the
+  evidence, but the rating, the sources of the advantage and the threats are judgment. A rating that
+  differs from the rule needs a written reason, the same gate as the ledger.
+- **Buffett's dollar test**: did each retained dollar create at least a dollar of market value?
+  (market cap added) / (equity added). It uses the market price as the judge, which is its weakness.
+- **Graham's seven criteria** score pass 1, partial 0.5, fail 0. Most growth companies score near
+  zero: it rewards a stable past. A missing input is "not testable", never a guess.
+- **The summary reads the sensitivity grids**: which assumption moves the value most is simply the
+  largest difference between the grid's ends, so the claim can be checked against the table.
+- **Live Tesla vs. the report.** Graham still scores 1.5 of 7 and the dollar test passes, but the
+  DCF values differ from the report's (D&A and debt come from SEC, not Alpha Vantage).

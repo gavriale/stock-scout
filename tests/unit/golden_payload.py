@@ -89,9 +89,14 @@ def golden_payload() -> dict[str, Any]:
     for key, tag in (
         ("equity", "StockholdersEquity"),
         ("cash", "CashAndCashEquivalentsAtCarryingValue"),
-        ("debt", "LongTermDebtNoncurrent"),
+        ("assets_current", "AssetsCurrent"),
+        ("liabilities_current", "LiabilitiesCurrent"),
+        ("long_term_debt", "LongTermDebtNoncurrent"),
     ):
         add("us-gaap", tag, [_row("2026-09-30", latest[key], None, **quarter)])
+    # current debt is what is left of the report's short + long-term total (10.418)
+    current_debt = latest["debt"] - latest["long_term_debt"]
+    add("us-gaap", "DebtCurrent", [_row("2026-09-30", current_debt, None, **quarter)])
     add(
         "us-gaap",
         "CommonStockSharesOutstanding",

@@ -1,18 +1,21 @@
 """The valuation report for one company: read SEC and the price, run the model, build it."""
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.clients.market_data.prices import PriceData, PriceProvider
 from app.clients.sec import SecFilingClient
 from app.core.exceptions import CompanyNotFoundError, UpstreamProviderError
-from app.repositories import company_repo
+from app.models.brief import Brief
+from app.repositories import company_repo, filing_repo
 from app.schemas.valuation import ValuationRequest
 from app.services.config_loader import load_valuation_history_config, load_valuation_model_config
 from app.services.history_service import history_report, prepare_history
-from app.services.report_builder import build_report
+from app.services.report_builder import ReportInputs, build_report
 from app.services.report_doc import Report
 from app.services.valuation_assumptions import Override
+from app.services.valuation_moat import assess_moat
 from app.services.valuation_model import compute_valuation
 
 
@@ -48,12 +51,56 @@ async def build_valuation_report(
     )
     price_as_of = price_data.quote.as_of if price_data and request.price is None else None
     overrides = {id: Override(o.value, o.reason) for id, o in request.overrides.items()}
-    valuation = compute_valuation(context.analysis, price, price_as_of, overrides, None, model)
+    moat = assess_moat(context.analysis, request.moat, model, history_config)
+    valuation = compute_valuation(
+        context.analysis, price, price_as_of, overrides, moat.rating, model
+    )
+    scenario_overrides = {
+        scenario: {id: Override(o.value, o.reason) for id, o in mine.items()}
+        for scenario, mine in request.scenario_overrides.items()
+    }
+    inputs = ReportInputs(
+        scenario_overrides=scenario_overrides,
+        probabilities=request.probabilities,
+        risks=request.risks,
+        about=await run_in_threadpool(_business_summary, db, company.id),
+    )
     report = build_report(
-        company.ticker, company.name, context, history, price_data, valuation, history_config, model
+        company.ticker,
+        company.name,
+        context,
+        history,
+        price_data,
+        valuation,
+        moat,
+        history_config,
+        model,
+        inputs,
     )
     if price_problem:
         report.notes.append(f"Price unavailable: {price_problem}")
     if request.price is not None:
         report.notes.append(f"The price {request.price:g} was supplied by the caller.")
     return report
+
+
+def _business_summary(db: Session, company_id: int) -> str | None:
+    """The business-summary section of a stored brief, if the company has one (it costs nothing:
+    only LLM-written briefs are stored, and nothing is generated here)."""
+    filing = filing_repo.get_latest_for_company(db, company_id)
+    if filing is None:
+        return None
+    brief = (
+        db.execute(
+            select(Brief).where(Brief.filing_id == filing.id).order_by(Brief.created_at.desc())
+        )
+        .scalars()
+        .first()
+    )
+    if brief is None:
+        return None
+    for section in brief.sections:
+        if section.get("id") == "business_summary":
+            texts = [str(i.get("text", "")) for i in section.get("items", [])[:2]]
+            return " ".join(t for t in texts if t) or None
+    return None

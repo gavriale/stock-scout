@@ -196,17 +196,26 @@ def _price_row(price: PriceData | None) -> DataRow:
     return DataRow(f"Price ${price.quote.price:,.2f}", None, price.source, price.quote.as_of)
 
 
-def _first_year_close(facts: HistoryFacts, price: PriceData | None) -> DataRow | None:
-    """The price at the end of the first fiscal year shown (Buffett's dollar test, Step 9)."""
+def first_year_close(
+    facts: HistoryFacts, price: PriceData | None
+) -> tuple[int, float, date] | None:
+    """(first fiscal year, its split-adjusted year-end close, the year-end date), if known."""
     if price is None or not facts.fiscal_year_ends:
         return None
     year = min(facts.fiscal_year_ends)
     end = facts.fiscal_year_ends[year]
     bar = next((m for m in price.monthly if (m.on.year, m.on.month) == (end.year, end.month)), None)
-    if bar is None:
+    return None if bar is None else (year, bar.close, end)
+
+
+def _first_year_close(facts: HistoryFacts, price: PriceData | None) -> DataRow | None:
+    """The price at the end of the first fiscal year shown (Buffett's dollar test, Step 9)."""
+    found = first_year_close(facts, price)
+    if found is None or price is None:
         return None
+    year, close, end = found
     return DataRow(
-        f"End-{year} price: ${bar.close:,.2f} (split-adjusted)",
+        f"End-{year} price: ${close:,.2f} (split-adjusted)",
         None,
         f"{price.source} monthly closes",
         end,

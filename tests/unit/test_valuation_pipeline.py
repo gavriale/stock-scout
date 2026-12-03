@@ -1,35 +1,18 @@
 """The whole pipeline on the TSLA golden payload: SEC facts to the report document."""
 
-from datetime import date
-
 import pytest
 from tests.unit.golden_payload import golden_payload
+from tests.unit.golden_report import golden_report
 
-from app.clients.market_data.prices import PriceData, Quote
-from app.services.config_loader import load_valuation_history_config, load_valuation_model_config
-from app.services.history_service import history_report, prepare_history
-from app.services.report_builder import build_report
-from app.services.valuation_assumptions import Override
-from app.services.valuation_model import compute_valuation
+from app.services.config_loader import load_valuation_history_config
+from app.services.history_service import prepare_history
 
 HISTORY = load_valuation_history_config()
-MODEL = load_valuation_model_config()
-OVERRIDES = {
-    "A2": Override(0.12, "The report cuts the 18.2% FCF CAGR to 12% (margins have eroded)."),
-    "A4": Override(0.11, "Cyclical company, dependence on one person."),
-    "A5": Override(16, "Narrow moat, with a premium for the energy and software businesses."),
-}
 
 
 @pytest.fixture(scope="module")
 def report():  # type: ignore[no-untyped-def]
-    price = PriceData(Quote(400.0, date(2026, 11, 27)), [], [], [], "fixture")
-    context = prepare_history(golden_payload(), HISTORY)
-    history = history_report("TSLA", "Tesla", context, HISTORY, price)
-    valuation = compute_valuation(
-        context.analysis, 400.0, price.quote.as_of, OVERRIDES, None, MODEL
-    )
-    return build_report("TSLA", "Tesla", context, history, price, valuation, HISTORY, MODEL)
+    return golden_report().report
 
 
 def step(report, id: str):  # type: ignore[no-untyped-def]
@@ -46,9 +29,9 @@ def test_extraction_rebuilds_the_golden_inputs_from_xbrl_rows() -> None:
     assert by_label["TTM"].shares == pytest.approx(3.952757946)  # the cover-page count
 
 
-def test_the_report_has_every_built_step_in_order(report) -> None:  # type: ignore[no-untyped-def]
-    assert [s.id for s in report.steps] == ["1", "2", "3", "4", "5", "6"]
-    assert report.stages_built == ["1-2", "3-6"]
+def test_the_report_has_all_eleven_steps_in_order(report) -> None:  # type: ignore[no-untyped-def]
+    assert [s.id for s in report.steps] == [str(n) for n in range(1, 12)]
+    assert report.stages_built == ["1-2", "3-6", "7-11"]
     assert "1,581.1 billion" in report.opening.bottom_line
     assert "$49.8" in report.opening.bottom_line
 
@@ -86,11 +69,15 @@ def test_steps_3_5_6_numbers(report) -> None:  # type: ignore[no-untyped-def]
     assert any("A1 would need to be 64.0" in line for line in reverse.substitution)
 
 
-def test_every_block_has_a_transition_and_leaves_interpretation_empty(report) -> None:  # type: ignore[no-untyped-def]
+def test_every_block_has_a_transition_and_leaves_interpretation_to_the_model(report) -> None:  # type: ignore[no-untyped-def]
     for s in report.steps:
         for block in s.blocks:
-            assert block.transition, block.id
-            assert block.what_it_means is None and block.pitfall is None
+            assert (
+                block.transition or block.id == "11"
+            ), block.id  # the last step hands over to no one
+            assert block.what_it_means is None  # the language-model step's
+            # a pitfall is static text, only where it is a property of the method
+            assert (block.pitfall is not None) == (block.id in {"7", "8", "9", "10"})
 
 
 def test_the_data_table_marks_the_price_and_the_cover_page_share_count(report) -> None:  # type: ignore[no-untyped-def]

@@ -1,5 +1,5 @@
 {
- "_source": "Inputs copied from TSLA-2026-11-29-model.py (Alpha Vantage pull of 2026-11-29; cover-page shares from the Q3 2026 10-Q). USD billions. Pre-tax income 2023, balance-sheet shares at 30.9.2026 and the AV 'total debt' field come from the TSLA report text, not from the script.",
+ "_source": "Inputs copied from TSLA-2026-11-29-model.py (Alpha Vantage pull of 2026-11-29; cover-page shares from the Q3 2026 10-Q). USD billions. Pre-tax income 2023, balance-sheet shares at 30.9.2026 and the AV 'total debt' field come from the TSLA report text, not from the script. Current assets/liabilities and long-term debt at 30.9.2026 come from the model script (CA_Q, CL_Q) and the report (LTD 7.956); the end-2015 price 240.01/15 from the script (P_2015).",
  "years": [
   2015,
   2016,
@@ -203,12 +203,16 @@
  "latest_balance": {
   "cash": 45.447,
   "debt": 10.418,
-  "equity": 89.289
+  "equity": 89.289,
+  "assets_current": 70.402,
+  "liabilities_current": 40.492,
+  "long_term_debt": 7.956
  },
  "cover_shares": 3.952757946,
  "balance_sheet_shares_latest": 3.541,
  "pretax_income": {
   "2023": 9.973
  },
- "reported_total_debt_latest": 16.445
+ "reported_total_debt_latest": 16.445,
+ "first_year_price_split_adjusted": 16.0007
 }

@@ -47,6 +47,7 @@ class Column:
     equity: float | None = None
     cash: float | None = None  # cash and equivalents plus short-term investments
     debt: float | None = None  # current plus long-term debt
+    debt_noncurrent: float | None = None  # the long-term part alone (Graham's test)
     debt_reported: float | None = None  # the company's own total, for the cross-check only
     shares: float | None = None  # the count used per share: balance sheet; cover page for TTM
     shares_balance_sheet: float | None = None
@@ -143,6 +144,7 @@ def _column(label: str, get: Callable[[str], float | None]) -> Column:
         equity=get("equity"),
         cash=None if cash is None else cash + (sti or 0.0),
         debt=sum(debt_parts) if debt_parts else None,
+        debt_noncurrent=noncurrent,
         debt_reported=get("debt_total_reported"),
         shares=get("shares_balance_sheet"),
         shares_balance_sheet=get("shares_balance_sheet"),

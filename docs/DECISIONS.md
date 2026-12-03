@@ -76,3 +76,47 @@ vague, the call was made while building and is logged here, with what it affects
 - **Margin-of-safety threshold** 25% (the low end of Graham's 25–30%).
 - **The API**: `POST /companies/{ticker}/valuation` (body: overrides, price). The older
   `GET /companies/{ticker}/valuation/history` (Steps 1–2 only) stays.
+
+## Slice D: inversion, moat, management, Graham, summary (Steps 7-11)
+
+- **Scenario defaults** (SKILL.md names the scenarios but gives no values): bear = A1 from the
+  average FCF − SBC, g1 5%, the multiple of a no-moat company (12); bull = A1 from TTM owner
+  earnings, g1 at the 15% cap, the multiple of a wide-moat company (19); base = the ledger. g2 fades
+  halfway to 3% in all three; r, shares and net cash are shared. Scenario overrides (A1, A2, A3, A5
+  only) go through the same range gate as the ledger, so the TSLA bull case (40%, 25) needs a reason.
+  **A live run does not reproduce the report's bull $315** (it gives about $80 on defaults); the
+  golden test passes the report's bull inputs as overrides.
+- **Probabilities** default to 25/50/25 and are marked as placeholders in the report. A custom set
+  must have the keys bear/base/bull and sum to 1, else 422.
+- **Decision rules.** (1) price below the maximum buy price; (2) bear-case loss tolerable, which I
+  defined as at most 30% (SKILL.md says "ideally V_bear near the price"); (3) upside/downside ratio
+  of at least 2, passing when there is no downside; (4) "cheap only in the bull case means not
+  cheap", which I implemented as: the price must be at or below the base value.
+- **Risks are research**, not computed: the risk table comes from the request. Without it the table
+  says so. The same for the moat's sources, threats and a second opinion (SKILL.md: "Morningstar if
+  findable"; the app has no source for it).
+- **Moat rating.** A rule proposes it from Step 2: share of the last 10 fiscal years with ROIC above
+  15% (80%+ wide, 50%+ narrow, else none). The caller can set a different rating but must give a
+  written reason; this makes TSLA "none" by rule, where the report (and Morningstar) say "narrow".
+  The rating feeds A5 through the config table 12 / 14 / 19; with no rating given the rule's is used.
+- **Step 9.** Buffett's dollar test uses the first fiscal year's year-end close (Yahoo, split-adjusted)
+  times that year's split-adjusted share count, against today's price × cover-page shares.
+  "Buybacks at what prices vs. the Step 4 value" is computed only when SEC gives both the dollars
+  and the shares repurchased; otherwise the dollars alone are shown.
+- **Step 10.** Pass = 1, partial = 0.5, fail = 0; only "financial condition" (current ratio ≥ 2 and
+  long-term debt below working capital) can be partial. A criterion with missing inputs is "not
+  testable" and scores 0, never a guess. "Large" = revenue of at least $2 billion. Dividend history
+  comes from Yahoo (a year counts if it has an ex-date); "uninterrupted for 20 years" means a
+  dividend in each of the last 20 fiscal years. EPS = net income / split-adjusted share count.
+- **Step 11.** "The assumptions that move the result" reads the effect off the two sensitivity grids
+  (g1, A1, M, r), so the numbers match the grids exactly; the top 3 are listed and the rest compared.
+  The summary paragraph is templated from the numbers (the language-model step may rewrite it). The
+  three practice questions are generated from the company's numbers; their reference answers are in
+  `results.practice_answers` and are not rendered.
+- **Pitfall lines** are static text from config, only where the pitfall is a property of the method
+  (Steps 7–10). Company-specific pitfalls ("SBC jumped because of the CEO award") need the model.
+- **"What the company does"** (opening) is the business-summary section of a stored brief, if one
+  exists for the company; nothing is generated. Otherwise it is left out.
+- **Disclosure line** (decision 9): appears for AMZN, GOOGL, NVDA, MSFT, META, AAPL only. TSLA is
+  not on the list, so the TSLA report's own SpaceX/xAI disclosure is not reproduced.
+- **Glossary** is a config list; it carries every term the report uses.

@@ -73,6 +73,7 @@ class HistoryBlockText(BaseModel):
     why: str
     transition: str  # one line on how this result feeds the next step
     formula: str | None = None
+    pitfall: str | None = None  # how the step can mislead, when it is a property of the method
 
 
 class ValuationHistoryConfig(BaseModel):
@@ -147,6 +148,43 @@ class ReverseDcfConfig(BaseModel):
     reference_fcf_margin: float
 
 
+class ScenarioConfig(BaseModel):
+    a1: str  # fcf_minus_sbc or ttm_owner_earnings
+    g1: float
+    moat: str  # the moat rating whose terminal multiple the scenario uses
+
+
+class InversionConfig(BaseModel):
+    max_buy_fraction: float
+    tolerable_bear_loss: float
+    required_ratio: float
+
+
+class MoatConfig(BaseModel):
+    evidence_years: int
+    wide_share: float
+    narrow_share: float
+    sources: list[str]
+
+
+class GrahamConfig(BaseModel):
+    size_min_revenue_billion: float
+    current_ratio_min: float
+    earnings_years: int
+    dividend_years: int
+    eps_growth_min: float
+    eps_average_years: int
+    pe_max: float
+    pe_pb_max: float
+
+
+class SummaryConfig(BaseModel):
+    top_assumptions: int
+    practice_margin_drop_points: float
+    practice_share_increase: float
+    invite: str
+
+
 class OpeningConfig(BaseModel):
     flow: str
     disclaimer: str
@@ -163,5 +201,12 @@ class ValuationModelConfig(BaseModel):
     sensitivity: SensitivityConfig
     reverse_dcf: ReverseDcfConfig
     margin_of_safety_min: float
+    scenarios: dict[str, ScenarioConfig]
+    probabilities: dict[str, float]
+    inversion: InversionConfig
+    moat: MoatConfig
+    graham: GrahamConfig
+    summary: SummaryConfig
+    glossary: list[tuple[str, str]]
     opening: OpeningConfig
     blocks: dict[str, HistoryBlockText]

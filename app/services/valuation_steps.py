@@ -26,7 +26,7 @@ def _value_text(a: Assumption) -> str:
     return num(a.value)
 
 
-def _block(config: ValuationModelConfig, id: str, **fields: object) -> Block:
+def make_block(config: ValuationModelConfig, id: str, **fields: object) -> Block:
     text = config.blocks[id]
     return Block(
         id=id,
@@ -35,6 +35,7 @@ def _block(config: ValuationModelConfig, id: str, **fields: object) -> Block:
         why=text.why,
         formula=text.formula,
         transition=text.transition,
+        pitfall=text.pitfall,
         **fields,  # type: ignore[arg-type]
     )
 
@@ -52,7 +53,7 @@ def step3(valuation: Valuation, config: ValuationModelConfig) -> Step:
             f"Not set: {', '.join(missing)}. The data cannot support a default for these; "
             "supply a value (with a reason) to continue."
         )
-    block = _block(
+    block = make_block(
         config,
         "3",
         substitution=[],
@@ -66,7 +67,7 @@ def step3(valuation: Valuation, config: ValuationModelConfig) -> Step:
 def step4(valuation: Valuation, config: ValuationModelConfig) -> Step:
     text = config.blocks["4"]
     if valuation.base is None or valuation.grids is None or valuation.base_inputs is None:
-        block = _block(
+        block = make_block(
             config,
             "4",
             substitution=["Not computed: the ledger is incomplete (see Step 3)."],
@@ -137,7 +138,7 @@ def step4(valuation: Valuation, config: ValuationModelConfig) -> Step:
         title=f"Sensitivity 2: A1 × M (g1 = {_plain_pct(i.g1)}, r = {_plain_pct(i.r)})",
     )
     highest = max(max(r) for r in g.g1_by_r + g.a1_by_multiple)
-    block = _block(
+    block = make_block(
         config,
         "4",
         substitution=substitution,
@@ -162,7 +163,7 @@ def step5(valuation: Valuation, config: ValuationModelConfig) -> Step:
     base, price, mos = valuation.base, valuation.price, valuation.margin_of_safety
     if base is None or price is None or mos is None:
         why_not = "the price is unavailable" if price is None else "the DCF was not computed"
-        block = _block(
+        block = make_block(
             config,
             "5",
             substitution=[f"Not computed: {why_not}."],
@@ -176,7 +177,7 @@ def step5(valuation: Valuation, config: ValuationModelConfig) -> Step:
         f"The price is {price / value:.1f}x the base-case value." if value > 0 else "",
     ]
     ok = mos >= needed
-    block = _block(
+    block = make_block(
         config,
         "5",
         substitution=[s for s in substitution if s],
@@ -198,7 +199,7 @@ def step6(valuation: Valuation, analysis: HistoryAnalysis, config: ValuationMode
     text = config.blocks["6"]
     rd, i, base, price = valuation.reverse, valuation.base_inputs, valuation.base, valuation.price
     if rd is None or i is None or base is None or price is None:
-        block = _block(
+        block = make_block(
             config,
             "6",
             substitution=["Not computed: needs a price and a complete ledger."],
@@ -206,7 +207,7 @@ def step6(valuation: Valuation, analysis: HistoryAnalysis, config: ValuationMode
         )
         return Step("6", text.title, [block], transition=text.transition)
     if rd.implied_growth is None:
-        block = _block(
+        block = make_block(
             config,
             "6",
             substitution=[f"No solution: {rd.reason}."],
@@ -275,7 +276,7 @@ def step6(valuation: Valuation, analysis: HistoryAnalysis, config: ValuationMode
                     else f"not computable ({growth.reason})",
                 ]
             )
-    block = _block(
+    block = make_block(
         config,
         "6",
         substitution=substitution,

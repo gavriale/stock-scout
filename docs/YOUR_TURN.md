@@ -388,3 +388,12 @@ verify it worked.
    the DCF value move. Which of the two sensitivity grids tells you most about this company?
 3. **Re-derive one number by hand.** Take the year-1 line of Step 4 and the terminal-value line, and
    check them with a calculator.
+
+## The valuation report, slice D
+
+1. **Re-rate the moat.** Send `{"moat": {"rating": "narrow"}}` for TSLA and read the 422. Add a
+   `rating_reason` of 30+ characters and watch A5 go from 12 to 14 and every value rise with it.
+2. **Rebuild the bull case.** Send `scenario_overrides` with `bull: A2 = 0.4` and `A5 = 25` and reasons,
+   and compare with the report's $315. What changes if you give the bull case the base case's A1?
+3. **Find a company that passes Graham's size and condition tests but fails the P/E ones**, and say
+   which of the two P/E tests you would drop and why.

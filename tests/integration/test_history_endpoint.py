@@ -89,7 +89,9 @@ def test_valuation_endpoint_returns_the_report_document() -> None:
 
     assert response.status_code == 200
     report = response.json()
-    assert [s["id"] for s in report["steps"]][:6] == ["1", "2", "3", "4", "5", "6"]
+    assert [s["id"] for s in report["steps"]] == [str(n) for n in range(1, 12)]
+    assert report["stages_built"] == ["1-2", "3-6", "7-11"]
+    assert report["glossary"] and report["opening"]["flow"]
     step4 = next(s for s in report["steps"] if s["id"] == "4")
     assert step4["blocks"][0]["results"]["value_per_share"] == pytest.approx(49.81, abs=0.02)
     assert "price 400 was supplied by the caller" in " ".join(report["notes"])
@@ -106,3 +108,37 @@ def test_an_override_outside_its_range_without_a_reason_is_a_422() -> None:
 
     assert response.status_code == 422
     assert response.json()["error"]["type"] == "AssumptionRejectedError"
+
+
+def test_bad_scenario_probabilities_and_unreasoned_moat_ratings_are_422() -> None:
+    app.dependency_overrides[get_sec_client] = GoldenSecClient
+
+    bad_probabilities = client.post(
+        "/companies/LEU/valuation",
+        json={"probabilities": {"bear": 0.5, "base": 0.5, "bull": 0.5}},
+        headers=AUTH_HEADERS,
+    )
+    bad_moat = client.post(
+        "/companies/LEU/valuation",
+        json={"moat": {"rating": "wide"}},
+        headers=AUTH_HEADERS,
+    )
+    bad_scenario = client.post(
+        "/companies/LEU/valuation",
+        json={"scenario_overrides": {"bull": {"A2": {"value": 0.5}}}},
+        headers=AUTH_HEADERS,
+    )
+
+    assert bad_probabilities.status_code == bad_moat.status_code == bad_scenario.status_code == 422
+
+
+def test_a_report_with_no_body_uses_the_rule_defaults_and_the_offline_price() -> None:
+    app.dependency_overrides[get_sec_client] = GoldenSecClient
+
+    response = client.post("/companies/LEU/valuation", headers=AUTH_HEADERS)
+
+    assert response.status_code == 200
+    report = response.json()
+    step3 = next(s for s in report["steps"] if s["id"] == "3")
+    assert step3["blocks"][0]["results"]["A2"] is not None  # a default, from the rules
+    assert report["opening"]["bottom_line"].startswith("At $100.00")  # the fixture price
