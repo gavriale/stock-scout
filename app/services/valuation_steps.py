@@ -61,6 +61,11 @@ def step3(valuation: Valuation, config: ValuationModelConfig) -> Step:
         tables=[Table(["#", "Assumption", "Value", "Reason", "Source"], rows)],
         bullets=bullets,
     )
+    set_by = [a.source for a in valuation.ledger.items.values()]
+    block.headline = (
+        f"{len(IDS)} assumptions: {set_by.count('rule default')} from rules, "
+        f"{set_by.count('override')} overridden"
+    )
     return Step("3", config.blocks["3"].title, [block], transition=config.blocks["3"].transition)
 
 
@@ -155,6 +160,7 @@ def step4(valuation: Valuation, config: ValuationModelConfig) -> Step:
             "The higher that share, the more the value depends on a guess about the distant future."
         ],
     )
+    block.headline = f"{usd(base.value_per_share)} per share"
     return Step("4", text.title, [block], transition=text.transition)
 
 
@@ -191,6 +197,11 @@ def step5(valuation: Valuation, config: ValuationModelConfig) -> Step:
             f"Margin of safety {pct(mos * 100, 1)} vs. the {frac_pct(needed)} Graham asks for: "
             + ("meets it." if ok else "does not meet it.")
         ],
+    )
+    block.headline = (
+        f"{pct(mos * 100, 0)}. "
+        + ("A margin of safety." if ok else "No margin of safety.")
+        + (f" The price is {price / value:.1f}x the base-case value." if value > 0 else "")
     )
     return Step("5", text.title, [block], transition=text.transition)
 
@@ -284,4 +295,5 @@ def step6(valuation: Valuation, analysis: HistoryAnalysis, config: ValuationMode
         tables=[Table(["", "FCF growth per year"], history_rows)],
         bullets=bullets,
     )
+    block.headline = f"The market assumes FCF growth of {pct(g * 100)} a year for 10 years"
     return Step("6", text.title, [block], transition=text.transition)

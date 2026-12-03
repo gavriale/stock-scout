@@ -3,6 +3,7 @@ import AskPage from "./AskPanel";
 import BriefsPage from "./BriefPanel";
 import Dashboard from "./Dashboard";
 import { BookIcon, ChatIcon, DocumentIcon, HomeIcon, KeyIcon, Logo, SearchIcon } from "./icons";
+import ValuationPage from "./ValuationPanel";
 import { links, useRoute, type Route } from "./nav";
 import { SessionProvider, useSession } from "./session";
 import Settings from "./Settings";
@@ -12,6 +13,7 @@ type NavItem = { page: Route["page"]; label: string; href: string; icon: ReactNo
 const MAIN_NAV: NavItem[] = [
   { page: "home", label: "Dashboard", href: links.home, icon: <HomeIcon /> },
   { page: "briefs", label: "Briefs", href: links.briefs, icon: <DocumentIcon /> },
+  { page: "valuation", label: "Valuation", href: links.valuation, icon: <BookIcon /> },
   { page: "ask", label: "Ask the agent", href: links.ask, icon: <ChatIcon /> },
 ];
 const ACCOUNT_NAV: NavItem[] = [
@@ -103,6 +105,7 @@ function Shell() {
       <main className="content">
         {route.page === "home" && <Dashboard />}
         {route.page === "briefs" && <BriefsPage initialTicker={route.ticker} />}
+        {route.page === "valuation" && <ValuationPage initialTicker={route.ticker} />}
         {route.page === "ask" && <AskPage />}
         {route.page === "settings" && <Settings />}
       </main>

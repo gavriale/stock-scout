@@ -120,3 +120,26 @@ vague, the call was made while building and is logged here, with what it affects
 - **Disclosure line** (decision 9): appears for AMZN, GOOGL, NVDA, MSFT, META, AAPL only. TSLA is
   not on the list, so the TSLA report's own SpaceX/xAI disclosure is not reproduced.
 - **Glossary** is a config list; it carries every term the report uses.
+
+## Slice B: the document form
+
+- **One document model, two renderers.** Every step builder produces `Block`/`Step`/`Table` objects
+  (`app/services/report_doc.py`); Markdown (`report_markdown.py`) and the web page read only those, so
+  a new step never needs a new renderer. Cells and lines are formatted strings; the numbers are kept in
+  each block's `results`.
+- **The "result" line** (SKILL.md: the number, in bold) is a per-block `headline`, set by each builder.
+- **Short mode** (decision 10) drops each block's "why" and "pitfall" and keeps what we do, formula,
+  substitution, result and next. It applies to both the Markdown and the JSON.
+- **Output.** `POST /companies/{ticker}/valuation?format=markdown|json&mode=full|short`, and
+  `python -m app.scripts.build_valuation_report TICKER [--short] [--price P] [--overrides JSON]
+  [--cik C --name N]` which writes `reports/<TICKER>-<date>.md` (git-ignored). The script's `--cik`
+  exists because a ticker outside the seeded lists has no row in the database. SKILL.md's "save a copy
+  in a claude.ai Project" does not apply to the app.
+- **Empty "what it means" and "what the history says".** They are the language-model step's and are
+  not rendered when empty (no empty headings). Nothing in the report is written by a model.
+- **The web page** is a new "Valuation" page (`#/valuation/TICKER`). Overrides are entered as JSON in
+  a collapsed box rather than a form, to keep the page small; the server's reason for a rejection is
+  shown as is.
+- **Not done**: the language-model step (interpretation, pitfalls that depend on the company, risk and
+  moat research, a model that may adjust defaults within the allowed ranges), and a ticker outside the
+  seeded universe through the endpoint (only through the script's `--cik`).

@@ -174,4 +174,5 @@ def step8(
         tables=tables,
         bullets=bullets,
     )
+    block.headline = f"{moat.rating.capitalize()} moat"
     return Step("8", text.title, [block], transition=text.transition)

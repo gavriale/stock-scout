@@ -12,13 +12,15 @@ here so the pieces are findable.
 |---|---|
 | `frontend/src/api.ts` | The only place that calls the backend. Types mirror `app/schemas/agent.py`; turns HTTP failures into short messages. |
 | `frontend/src/App.tsx` | The shell: top bar (brand, ticker search, API docs link), left sidebar, and the page for the current route. |
-| `frontend/src/nav.ts` | Pages are addressed by the URL hash (`#/`, `#/briefs`, `#/briefs/PL`, `#/ask`, `#/settings`), so no router library. |
+| `frontend/src/nav.ts` | Pages are addressed by the URL hash (`#/`, `#/briefs`, `#/briefs/PL`, `#/valuation`, `#/valuation/TSLA`, `#/ask`, `#/settings`), so no router library. |
 | `frontend/src/session.tsx` | The API key (kept in localStorage) and the company list, shared by every page. |
 | `frontend/src/Dashboard.tsx` | The home page. `summarize` is a pure function behind the numbers; the rest loads the latest screen of every theme. |
 | `frontend/src/Settings.tsx` | Where the API key is entered. |
 | `frontend/src/icons.tsx` | Line icons and the theme illustrations, drawn in code (no icon library). |
 | `frontend/src/BriefPanel.tsx` | Get a brief: ticker box with suggestions, checks for a stored brief (free), shows the confirm step with the steps and token estimate when none is stored, builds on click. |
 | `frontend/src/BriefView.tsx` | Renders a brief: sections, claims, each claim's sources with the quoted passage, gaps, disclaimer. |
+| `frontend/src/ValuationPanel.tsx` | The Valuation page: ticker, full or short version, optional price and assumption overrides (JSON); builds the report (no model tokens), shows it, and downloads the Markdown version. |
+| `frontend/src/ValuationView.tsx` | Renders the report document: the opening, each step's blocks (what we do, why, formula, substitution, result, tables, pitfall, next), glossary, sources. Cells and lines carry `**bold**` and `code` only. |
 | `frontend/src/AskPanel.tsx` | Ask the agent: request box, running clock, answer, steps, token usage. |
 | `frontend/src/testing.ts` | Test helper: a fetch router that fails on any request nobody registered. |
 | `frontend/src/styles.css` | The design system: warm off-white, white bordered panels, near-black buttons, grey tags, tinted theme cards; light and dark through CSS variables; the sidebar becomes a strip under 860 px. The look follows the Claude Console layout. |
@@ -43,6 +45,16 @@ here so the pieces are findable.
 
 The backend decides everything here (`app/services/profile_service.py`); the page only asks and
 shows.
+
+## How the valuation report flows
+
+1. The page sends `POST /companies/{ticker}/valuation?mode=full|short` with the optional price and
+   overrides in the body. No model is called; it reads SEC and the price provider.
+2. The answer is the report as a document (`steps` made of `blocks`, each with formatted text lines and
+   tables). The page only lays it out; every number was computed by the backend.
+3. "Download Markdown" asks the same endpoint with `format=markdown` and saves the text.
+4. A rejected override (outside its usual range without a written reason) comes back as 422 with the
+   reason, which the page shows.
 
 ## How an agent request flows
 

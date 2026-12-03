@@ -52,6 +52,7 @@ class Block:
     substitution: list[str]
     results: dict[str, Any]
     transition: str = ""
+    headline: str | None = None  # the result in one line, shown in bold (SKILL.md's "result")
     what_it_means: str | None = None  # written later by the language-model step
     pitfall: str | None = None  # same: how the step can mislead, when relevant
     tables: list[Table] = field(default_factory=list)

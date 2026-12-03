@@ -257,6 +257,7 @@ def analyse(
         _block_roic(years, derived, config),
         _block_dilution(columns, years, ttm, derived, config),
     ]
+    _set_headlines(blocks, years, ttm, derived, growth)
     return HistoryAnalysis(columns, derived, growth, blocks, notes)
 
 
@@ -489,3 +490,40 @@ def _block_dilution(
         results["net_cash_worst_year"] = worst
         results["net_cash_worst"] = known[worst]
     return _text(text, "2.5", substitution, results)
+
+
+def _set_headlines(
+    blocks: list[Block],
+    years: list[Column],
+    ttm: Column | None,
+    derived: dict[str, Derived],
+    growth: list[Growth],
+) -> None:
+    """The one-line bold result of each Step 2 block."""
+    by_id = {b.id: b for b in blocks}
+    last = years[-1] if years else None
+    if last is not None:
+        parts = [f"FCF {last.label} = {_n(derived[last.label].fcf)}"]
+        if ttm is not None:
+            parts.append(f"TTM = {_n(derived[TTM].fcf)}")
+        by_id["2.1"].headline = ", ".join(parts)
+    if ttm is not None:
+        by_id["2.2"].headline = f"FCF − SBC TTM = {_n(derived[TTM].fcf_minus_sbc)}"
+    shown = [f"{g.label}: {_p(g.value_pct)}" for g in growth if g.value_pct is not None]
+    by_id["2.3"].headline = "; ".join(shown) or "No growth rate could be computed"
+    roic = by_id["2.4"].results
+    if last is not None and roic.get(f"roic_pct_{last.label}") is not None:
+        by_id["2.4"].headline = f"ROIC {last.label} = {_p(roic[f'roic_pct_{last.label}'])}" + (
+            f", down from a peak of {_p(roic['roic_peak_pct'])} in {roic['roic_peak_year']}"
+            if roic.get("roic_peak_pct") is not None
+            else ""
+        )
+    r5 = by_id["2.5"].results
+    by_id["2.5"].headline = (
+        f"FCF fell in {len(r5['years_fcf_fell'])} of {r5['year_pairs_compared']} years"
+        + (
+            f"; net cash {_n(r5['net_cash_latest'])}"
+            if r5.get("net_cash_latest") is not None
+            else ""
+        )
+    )

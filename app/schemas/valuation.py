@@ -53,6 +53,7 @@ class BlockDocOut(BaseModel):
     substitution: list[str]
     results: dict[str, Any]
     transition: str
+    headline: str | None
     what_it_means: str | None
     pitfall: str | None
     tables: list[TableOut]

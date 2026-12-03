@@ -304,6 +304,11 @@ def step7(
         tables=[risk_table, table, rules],
         bullets=bullets,
     )
+    block.headline = (
+        f"E[V] = {usd(inversion.expected_value)}; maximum buy price {usd(inversion.max_buy)}; "
+        f"{sum(1 for _, _, ok in inversion.rules if ok)} of {len(inversion.rules)} "
+        "decision rules pass"
+    )
     return Step("7", text.title, [block], transition=text.transition)
 
 

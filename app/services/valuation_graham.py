@@ -233,4 +233,5 @@ def step10(
         tables=[table],
         bullets=bullets,
     )
+    block.headline = f"{total:g} out of {len(criteria)}"
     return Step("10", text.title, [block], transition=text.transition)

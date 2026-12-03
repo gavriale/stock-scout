@@ -397,3 +397,12 @@ verify it worked.
    and compare with the report's $315. What changes if you give the bull case the base case's A1?
 3. **Find a company that passes Graham's size and condition tests but fails the P/E ones**, and say
    which of the two P/E tests you would drop and why.
+
+## The valuation report, slice B
+
+1. **Read one block against SKILL.md.** Open `reports/<TICKER>-<date>.md` (run
+   `python -m app.scripts.build_valuation_report LEU`) and tick off the eight parts of Step 6.
+   Which part is empty, and which later step is meant to fill it?
+2. **Add a ninth part.** Add a field to `Block` (for example `source`) and show it in both renderers.
+   How many files change, and why that few?
+3. **Compare the two versions.** Build LEU in full and short mode and diff them.

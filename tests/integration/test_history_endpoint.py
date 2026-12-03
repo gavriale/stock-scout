@@ -142,3 +142,32 @@ def test_a_report_with_no_body_uses_the_rule_defaults_and_the_offline_price() ->
     step3 = next(s for s in report["steps"] if s["id"] == "3")
     assert step3["blocks"][0]["results"]["A2"] is not None  # a default, from the rules
     assert report["opening"]["bottom_line"].startswith("At $100.00")  # the fixture price
+
+
+def test_the_report_can_be_asked_for_as_markdown_and_in_short_mode() -> None:
+    app.dependency_overrides[get_sec_client] = GoldenSecClient
+
+    full = client.post("/companies/LEU/valuation?format=markdown", headers=AUTH_HEADERS)
+    short = client.post("/companies/LEU/valuation?format=markdown&mode=short", headers=AUTH_HEADERS)
+
+    assert full.status_code == short.status_code == 200
+    assert full.headers["content-type"].startswith("text/markdown")
+    assert full.text.startswith("# LEU — Valuation Report")
+    assert "**Why:**" in full.text and "**Why:**" not in short.text
+    assert "## Step 11: Summary" in short.text
+
+
+def test_short_json_has_no_why_text() -> None:
+    app.dependency_overrides[get_sec_client] = GoldenSecClient
+
+    report = client.post("/companies/LEU/valuation?mode=short", headers=AUTH_HEADERS).json()
+
+    blocks = [b for s in report["steps"] for b in s["blocks"]]
+    assert blocks and all(b["why"] == "" and b["pitfall"] is None for b in blocks)
+    assert all(b["what_we_do"] for b in blocks)
+
+
+def test_a_bad_format_is_a_422() -> None:
+    response = client.post("/companies/LEU/valuation?format=pdf", headers=AUTH_HEADERS)
+
+    assert response.status_code == 422

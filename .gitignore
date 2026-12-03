@@ -19,3 +19,6 @@ frontend/node_modules/
 frontend/dist/
 # Node dependencies of the guide checks
 docs/guide_checks/node_modules/
+
+# Generated valuation reports (python -m app.scripts.build_valuation_report)
+reports/

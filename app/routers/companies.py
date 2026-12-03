@@ -1,6 +1,8 @@
 from dataclasses import asdict
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 
 from app.clients.embeddings import EmbeddingProvider, get_embedding_provider
@@ -35,6 +37,7 @@ from app.services import (
 )
 from app.services.config_loader import load_financial_metrics_config
 from app.services.financials_service import FinancialsResult
+from app.services.report_markdown import render_markdown, shorten
 
 router = APIRouter(prefix="/companies", tags=["companies"], dependencies=[Depends(require_api_key)])
 
@@ -216,14 +219,20 @@ async def get_valuation_history(
     return HistoryResponse.model_validate(asdict(report))
 
 
-@router.post("/{ticker}/valuation")
+@router.post("/{ticker}/valuation", response_model=ReportOut)
 async def build_valuation(
     ticker: str,
     request: ValuationRequest | None = None,
+    format: Literal["json", "markdown"] = Query(
+        "json", description="json for the document structure, markdown for the report text"
+    ),
+    mode: Literal["full", "short"] = Query(
+        "full", description="short drops each step's why and pitfall and keeps the derivations"
+    ),
     db: Session = Depends(get_db),
     sec_client: SecFilingClient = Depends(get_sec_client),
     prices: PriceProvider = Depends(get_price_provider),
-) -> ReportOut:
+) -> Any:
     """The valuation report, a worked solution in the format docs/SKILL.md prescribes, as a
     document: opening, steps (data, history, assumptions, DCF, margin of safety, reverse DCF, ...),
     glossary. The body can override any assumption by ID (A1-A7); a value outside its usual range
@@ -235,7 +244,9 @@ async def build_valuation(
     report = await valuation_service.build_valuation_report(
         db, sec_client, prices, ticker, request or ValuationRequest()
     )
-    return ReportOut.model_validate(asdict(report))
+    if format == "markdown":
+        return PlainTextResponse(render_markdown(report, mode), media_type="text/markdown")
+    return ReportOut.model_validate(asdict(shorten(report) if mode == "short" else report))
 
 
 @router.post("/{ticker}/brief")

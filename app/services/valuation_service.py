@@ -29,12 +29,29 @@ async def build_valuation_report(
     company = await run_in_threadpool(company_repo.get_by_ticker, db, ticker)
     if company is None:
         raise CompanyNotFoundError(f"Unknown ticker '{ticker.upper()}' -- is it in the seed lists?")
-    payload = await sec_client.get_company_facts(company.cik)
+    return await build_report_for(
+        db, sec_client, prices, company.ticker, company.name, company.cik, request, company.id
+    )
+
+
+async def build_report_for(
+    db: Session | None,
+    sec_client: SecFilingClient,
+    prices: PriceProvider,
+    ticker: str,
+    name: str,
+    cik: str,
+    request: ValuationRequest,
+    company_id: int | None = None,
+) -> Report:
+    """The report for a company given by CIK. `company_id` (a company in the database) only adds
+    the stored brief's business summary to the opening."""
+    payload = await sec_client.get_company_facts(cik)
 
     price_data: PriceData | None = None
     price_problem: str | None = None
     try:
-        price_data = await prices.get_price_data(company.ticker)
+        price_data = await prices.get_price_data(ticker)
     except UpstreamProviderError as exc:
         price_problem = exc.message
 
@@ -42,7 +59,7 @@ async def build_valuation_report(
     model = load_valuation_model_config()
     splits = [(s.on, s.ratio) for s in price_data.splits] if price_data else None
     context = prepare_history(payload, history_config, splits)
-    history = history_report(company.ticker, company.name, context, history_config, price_data)
+    history = history_report(ticker, name, context, history_config, price_data)
 
     price = (
         request.price
@@ -63,11 +80,15 @@ async def build_valuation_report(
         scenario_overrides=scenario_overrides,
         probabilities=request.probabilities,
         risks=request.risks,
-        about=await run_in_threadpool(_business_summary, db, company.id),
+        about=(
+            await run_in_threadpool(_business_summary, db, company_id)
+            if db is not None and company_id is not None
+            else None
+        ),
     )
     report = build_report(
-        company.ticker,
-        company.name,
+        ticker,
+        name,
         context,
         history,
         price_data,

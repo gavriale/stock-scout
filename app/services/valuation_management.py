@@ -110,4 +110,8 @@ def step9(
             "(Yahoo) and the equity."
         )
     block = make_block(model, "9", substitution=substitution, results=results, bullets=bullets)
+    if "dollar_test_ratio" in results:
+        block.headline = (
+            f"{usd(results['dollar_test_ratio'], 1)} of market value for every $1 of capital added"  # type: ignore[arg-type]
+        )
     return Step("9", text.title, [block], transition=text.transition)

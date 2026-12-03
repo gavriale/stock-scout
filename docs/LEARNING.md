@@ -909,3 +909,12 @@ structured data, so it is plain code with no model call.
   largest difference between the grid's ends, so the claim can be checked against the table.
 - **Live Tesla vs. the report.** Graham still scores 1.5 of 7 and the dollar test passes, but the
   DCF values differ from the report's (D&A and debt come from SEC, not Alpha Vantage).
+
+## The valuation report, slice B: the document
+
+- **One document model.** Each step builds plain objects (`Block`, `Table`, `Step`); the Markdown
+  renderer and the web page both read those objects. That is why adding Steps 7-11 needed no new
+  rendering code, and why short mode is one function (`shorten`) that blanks two fields.
+- **Short mode** is a property of the document, not of the arithmetic: the same numbers, less teaching.
+- **`format` and `mode` are query parameters** on one POST endpoint; FastAPI returns the Markdown as a
+  plain `Response` and skips response validation for it.
