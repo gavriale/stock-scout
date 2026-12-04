@@ -3,10 +3,15 @@
 import json
 import logging
 import re
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.clients.embeddings.base import EmbeddingProvider
 from app.clients.llm.agent_model import AgentModel
 from app.clients.market_data.prices import PriceData
 from app.clients.sec import SecFilingClient
@@ -16,7 +21,9 @@ from app.core.exceptions import (
     ResearchIncompleteError,
     UpstreamProviderError,
 )
+from app.models.filing import Filing
 from app.services.ai_cost import CostTracker
+from app.services.config_loader import load_valuation_model_config
 from app.services.config_models import (
     ValuationAiConfig,
     ValuationHistoryConfig,
@@ -25,8 +32,20 @@ from app.services.config_models import (
 from app.services.history_doc import history_steps
 from app.services.history_service import HistoryContext, HistoryReport, first_year_close
 from app.services.report_ai_assumptions import AssumptionPlan, propose_assumptions
-from app.services.report_doc import Opening, Report, Step, num, pct, usd
-from app.services.report_filing import FilingItems, load_filing_items
+from app.services.report_doc import Report, Step, num, usd
+from app.services.report_filing import (
+    FilingPassages,
+    MemoryStore,
+    load_filing_passages,
+    stored_filing_passages,
+)
+from app.services.report_opening import (
+    build_opening,
+    compose_bottom_line,
+    disclosure_text,
+    main_risk_default,
+    opening_numbers,
+)
 from app.services.report_research import (
     Research,
     computed_results_json,
@@ -35,8 +54,14 @@ from app.services.report_research import (
     save_cached,
 )
 from app.services.report_writer import write_report
-from app.services.valuation_assumptions import AssumptionRejectedError, Override
-from app.services.valuation_dcf import DcfInputs, run_dcf
+from app.services.valuation_assumptions import (
+    AUTO,
+    CASH_FLOW,
+    REVENUE_MARGIN,
+    AssumptionRejectedError,
+    Override,
+)
+from app.services.valuation_dcf import run_dcf
 from app.services.valuation_graham import step10
 from app.services.valuation_inversion import (
     Inversion,
@@ -65,41 +90,20 @@ class ReportInputs:
     about: str | None = None
 
 
-def bottom_line(name: str, valuation: Valuation, inversion: Inversion | None = None) -> str:
-    base, price = valuation.base, valuation.price
-    if price is None:
-        return f"No price is available for {name}, so the report cannot compare value with price."
-    if base is None:
-        worth = (
-            f"{name} is worth {num(valuation.market_cap, 1)} billion in the market"
-            if valuation.market_cap is not None
-            else f"the market cap of {name} cannot be computed (no share count)"
-        )
-        return (
-            f"At {usd(price)}, {worth}. The assumption ledger is incomplete, so no DCF value "
-            "is computed (see Step 3)."
-        )
-    value = base.value_per_share
-    line = (
-        f"At {usd(price)} (close on {valuation.price_as_of}), {name} is worth "
-        f"${valuation.market_cap:,.1f} billion in the market. A DCF anchored to the cash flow the "
-        f"business has already proven gives {usd(value)} per share in the base case"
-    )
-    if inversion is not None:
-        line += f" and {usd(inversion.scenarios['bull'].result.value_per_share)} in the bull case"
-    line += "."
-    if valuation.option_value is not None and valuation.market_cap and valuation.option_value > 0:
-        line += (
-            f" So about {pct(valuation.option_value / valuation.market_cap * 100, 1)} of the "
-            "market cap is a bet on something other than the cash flow the business has proven."
-        )
-    return line + ' This is the value under the assumptions below, not "the fair value".'
+def bottom_line(
+    name: str,
+    valuation: Valuation,
+    inversion: Inversion | None = None,
+    config: ValuationModelConfig | None = None,
+) -> str:
+    """The text after "Bottom line:" with every phrase at its plain default."""
+    config = config or load_valuation_model_config()
+    numbers = opening_numbers(valuation, inversion, None)
+    return compose_bottom_line(name, numbers, config, default_risk=main_risk_default(numbers))
 
 
 def disclosure(ticker: str, name: str, model: ValuationModelConfig) -> str | None:
-    if ticker.upper() in {t.upper() for t in model.opening.disclosure_tickers}:
-        return model.opening.disclosure_text.format(company=name)
-    return None
+    return disclosure_text(ticker, name, model)
 
 
 def _share_count_note(context: HistoryContext, inversion: Inversion | None) -> list[str]:
@@ -112,9 +116,7 @@ def _share_count_note(context: HistoryContext, inversion: Inversion | None) -> l
     shown = {}
     for name in ("base", "bull"):
         i = inversion.scenarios[name].inputs
-        shown[name] = run_dcf(
-            DcfInputs(i.a1, i.g1, i.g2, i.r, i.multiple, alt, i.net_cash)
-        ).value_per_share
+        shown[name] = run_dcf(replace(i, shares=alt)).value_per_share
     return [
         f"With the balance-sheet share count ({num(alt)} billion) instead of the cover page's "
         f"({num(anomaly.values['cover'])}), the base value is {usd(shown['base'])} and the bull "
@@ -160,16 +162,16 @@ def build_report(
         step11(valuation, inversion, context.analysis, moat, history_config, model),
     ]
     notes = list(context.notes)
+    if valuation.model == REVENUE_MARGIN and valuation.model_reason:
+        notes.append(
+            f"Revenue-margin model used instead of the cash-flow model. {valuation.model_reason}"
+        )
     return Report(
         ticker=ticker,
         company_name=name,
         as_of=date.today(),
-        opening=Opening(
-            bottom_line=bottom_line(name, valuation, inversion),
-            flow=model.opening.flow,
-            about=inputs.about,
-            disclaimer=model.opening.disclaimer,
-            disclosure=disclosure(ticker, name, model),
+        opening=build_opening(
+            ticker, name, valuation, inversion, context.analysis, model, inputs.about
         ),
         steps=steps,
         glossary=[(term, definition) for term, definition in model.glossary],
@@ -203,6 +205,7 @@ class UserInputs:
     probabilities: dict[str, float] | None = None
     risks: list[dict[str, str]] = field(default_factory=list)
     moat: dict[str, Any] = field(default_factory=dict)
+    model: str = AUTO  # "auto", "cash_flow" or "revenue_margin"
 
 
 @dataclass
@@ -214,7 +217,18 @@ class AiContext:
     config: ValuationAiConfig
     sec_client: SecFilingClient
     cik: str
+    embedder: EmbeddingProvider
     today: date = field(default_factory=date.today)
+    # A 10-K already in the database (its Filing, and the Session to read it with): searched with
+    # pgvector instead of downloaded again.
+    stored: tuple[Session, Filing] | None = None
+    # Called with "research", "assumptions" or "writer" as each stage starts (the page's progress).
+    on_stage: Callable[[str], None] | None = None
+
+
+def _stage(ai: AiContext, name: str) -> None:
+    if ai.on_stage is not None:
+        ai.on_stage(name)
 
 
 _LABEL = re.compile(r"\b(\d{1,2}[AB]?)\.(\d+)\b")
@@ -225,17 +239,18 @@ def format_citation(citation: str) -> str:
     return _LABEL.sub(r"10-K Item \1, paragraph \2", citation)
 
 
-def _fmt_assumption(id: str, value: float) -> str:
-    if id in ("A2", "A3", "A4"):
+def _fmt_assumption(id: str, value: float, model: str = CASH_FLOW) -> str:
+    margin_model = model == REVENUE_MARGIN
+    if id in ("A2", "A3", "A4") or (margin_model and id == "A6"):
         return f"{value * 100:.2f}".rstrip("0").rstrip(".") + "%"
     if id == "A5":
         return f"{value:g}"
-    if id == "A6":
+    if id == ("A8" if margin_model else "A6"):
         return f"{value:.3f} billion"
     return num(value)
 
 
-def risk_rows(research: dict[str, Any]) -> list[dict[str, str]]:
+def risk_rows(research: dict[str, Any], model: str = CASH_FLOW) -> list[dict[str, str]]:
     rows = []
     for r in research.get("risks", []):
         id = str(r["assumption_id"])
@@ -245,7 +260,8 @@ def risk_rows(research: dict[str, Any]) -> list[dict[str, str]]:
                 "evidence": f"{r['evidence']} ({format_citation(str(r['citation']))})",
                 "assumption_hit": id,
                 "value_if_it_materializes": (
-                    f"{id} = {_fmt_assumption(id, float(r['stressed_value']))}. {r['reason']}"
+                    f"{id} = {_fmt_assumption(id, float(r['stressed_value']), model)}. "
+                    f"{r['reason']}"
                 ),
             }
         )
@@ -276,6 +292,7 @@ def _scenario_summary(scenarios: dict[str, Scenario] | None) -> dict[str, Any]:
             "A3_g2": s.inputs.g2,
             "A4_r": s.inputs.r,
             "A5_multiple": s.inputs.multiple,
+            **({"A6_margin_year10": s.inputs.margin_end} if s.inputs.is_margin_model else {}),
             "value_per_share": s.result.value_per_share,
         }
         for name, s in scenarios.items()
@@ -301,6 +318,23 @@ def _ordered(scenarios: dict[str, Scenario] | None) -> bool:
     return value["bear"] <= value["base"] <= value["bull"]
 
 
+def _search_note(research: Research) -> str:
+    """One line on how the web searches went, so the report never hides a failed search."""
+    if research.search_errors:
+        counts = {
+            code: research.search_errors.count(code)
+            for code in dict.fromkeys(research.search_errors)
+        }
+        detail = ", ".join(f"{code} x{n}" for code, n in counts.items())
+        return (
+            f"Web search: {research.searches} call(s) made, but they returned problems ({detail}); "
+            "the research relied on the 10-K and the computed numbers."
+        )
+    if research.searches == 0:
+        return "Web search: the research agent made no web searches."
+    return f"Web search: {research.searches} search(es) answered."
+
+
 async def _research(
     ticker: str,
     name: str,
@@ -322,12 +356,28 @@ async def _research(
     cached = load_cached(ai.config, ticker, ai.today)
     if cached is not None:
         notes.append(f"Research: read from today's stored copy ({ai.config.research_cache_dir}).")
+        notes.append(_search_note(cached))
         return cached, computed
-    try:
-        filing = await load_filing_items(ai.sec_client, ai.cik, ai.config.filing)
-    except (FilingNotFoundError, UpstreamProviderError) as exc:
-        notes.append(f"The 10-K could not be read ({exc.message}); the research used the web only.")
-        filing = FilingItems(ref=None)
+    filing: FilingPassages | None = None
+    if ai.stored is not None:
+        db, stored_filing = ai.stored
+        filing = await run_in_threadpool(
+            stored_filing_passages, db, stored_filing, ai.config.filing, ai.embedder
+        )
+    else:
+        try:
+            filing = await load_filing_passages(
+                ai.sec_client, ai.cik, ai.config.filing, ai.embedder
+            )
+        except (FilingNotFoundError, UpstreamProviderError) as exc:
+            notes.append(
+                f"The 10-K could not be read ({exc.message}); the research used the web only."
+            )
+    if filing is None:
+        filing = FilingPassages(store=MemoryStore({}, ai.embedder), embedder=ai.embedder)
+        filing.missing = list(ai.config.filing.items)
+    else:
+        notes.append(f"10-K passages searched: {filing.origin}.")
     if filing.missing:
         notes.append("10-K Items with no usable text: " + ", ".join(filing.missing) + ".")
     try:
@@ -349,6 +399,7 @@ async def _research(
     if filing.ref is not None:
         research.urls.append(filing.ref.source_url)
     save_cached(ai.config, ticker, ai.today, research)
+    notes.append(_search_note(research))
     return research, computed
 
 
@@ -373,8 +424,9 @@ async def build_report_ai(
 
     moat_rule = assess_moat(analysis, {}, model, history_config)
     baseline = compute_valuation(
-        analysis, price, price_as_of, user.overrides, moat_rule.rating, model
+        analysis, price, price_as_of, user.overrides, moat_rule.rating, model, user.model
     )
+    _stage(ai, "research")
     research, computed = await _research(
         ticker, name, context, history, baseline, moat_rule, model, ai, notes
     )
@@ -402,7 +454,7 @@ async def build_report_ai(
         )
 
     rule_valuation = compute_valuation(
-        analysis, price, price_as_of, user.overrides, moat.rating, model
+        analysis, price, price_as_of, user.overrides, moat.rating, model, user.model
     )
     probabilities, _ = resolve_probabilities(user.probabilities, model)
     rule_scenarios = _scenario_summary(
@@ -411,14 +463,17 @@ async def build_report_ai(
 
     plan = AssumptionPlan()
     if research is not None:
+        _stage(ai, "assumptions")
         plan = await propose_assumptions(
             ai.llm, ai.cost, ai.config, model, ticker, name, computed, data, rule_scenarios,
-            user.overrides, user.scenario_overrides,
+            user.overrides, user.scenario_overrides, rule_valuation.model,
         )  # fmt: skip
     notes += plan.notes
 
     overrides = {**plan.adjustments, **user.overrides}
-    valuation = compute_valuation(analysis, price, price_as_of, overrides, moat.rating, model)
+    valuation = compute_valuation(
+        analysis, price, price_as_of, overrides, moat.rating, model, user.model
+    )
     for id in plan.adjustments:
         if id not in user.overrides:
             valuation.ledger.items[id].source = "model adjustment"
@@ -441,11 +496,12 @@ async def build_report_ai(
         ReportInputs(
             scenario_overrides=scenario_overrides,
             probabilities=user.probabilities,
-            risks=user.risks or (risk_rows(data) if data else []),
+            risks=user.risks or (risk_rows(data, valuation.model) if data else []),
             about=_about(data),
         ),
     )
 
+    _stage(ai, "writer")
     outcome = await write_report(
         ai.llm, ai.cost, ai.config, report, data, _plan_summary(plan),
         {"rating": moat.rating, "proposed_by_rule": moat.proposed}, model, history_config,

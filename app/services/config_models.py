@@ -190,8 +190,58 @@ class SummaryConfig(BaseModel):
 class OpeningConfig(BaseModel):
     flow: str
     disclaimer: str
-    disclosure_text: str  # {company} is filled in
+    author: str = ""  # the byline: "<date> · <author>"; empty means the date alone
+    disclosure_text: str  # {relationship} is filled in
+    disclosure_relation_default: str  # {company} is filled in; used when no model wrote it
     disclosure_tickers: list[str]
+
+
+class QuickScreenConfig(BaseModel):
+    """Step 0: the ceiling value under generous assumptions."""
+
+    discount_rate: float
+    terminal_multiple: float
+    growth_cap: float
+    revenue_cagr_years: int
+    operating_income_cagr_years: int
+
+
+class MarginSwitchRule(BaseModel):
+    ttm_fcf_at_or_below: float
+    negative_fcf_years: int
+    lookback_years: int
+
+
+class MarginScenarioRule(BaseModel):
+    growth_shift_pp: float  # moves A2 and A3 by this many percentage points
+    end_margin: float  # the scenario's A6
+
+
+class MarginSensitivityConfig(BaseModel):
+    margin_offsets_pp: list[float]
+    growth_offsets_pp: list[float]
+    multiple_extremes: list[float]
+    r_offsets_pp: list[float]
+
+
+class MarginSearchRange(BaseModel):
+    lower: float
+    upper: float
+
+
+class MarginModelConfig(BaseModel):
+    """config/valuation_model.yaml `margin_model`: the revenue-margin model's rules."""
+
+    switch: MarginSwitchRule
+    growth_basis_years: int
+    haircut: float
+    discount_rate: float
+    terminal_multiple: float
+    end_margin: float
+    scenarios: dict[str, MarginScenarioRule]
+    sensitivity: MarginSensitivityConfig
+    reverse_margin: MarginSearchRange
+    ranges: dict[str, AllowedRange]
 
 
 class ValuationModelConfig(BaseModel):
@@ -200,9 +250,12 @@ class ValuationModelConfig(BaseModel):
     defaults: AssumptionDefaults
     min_justification_chars: int
     ranges: dict[str, AllowedRange]
+    margin_model: MarginModelConfig
     sensitivity: SensitivityConfig
     reverse_dcf: ReverseDcfConfig
     margin_of_safety_min: float
+    margin_of_safety_high: float
+    quick_screen: QuickScreenConfig
     scenarios: dict[str, ScenarioConfig]
     probabilities: dict[str, float]
     inversion: InversionConfig
@@ -236,9 +289,8 @@ class AiLimits(BaseModel):
 
 class AiFilingConfig(BaseModel):
     items: list[str]
-    max_chars: dict[str, int]
-    keep_first_paragraphs: int
-    keywords: list[str]
+    default_k: int  # passages one search_filing call returns when the model gives no k
+    max_k: int  # the most it may ask for
 
 
 class AiValidatorConfig(BaseModel):
@@ -248,7 +300,7 @@ class AiValidatorConfig(BaseModel):
 
 
 class ValuationAiConfig(BaseModel):
-    """config/valuation_ai.yaml: prices, caps and the 10-K trimming rules of the Claude step."""
+    """config/valuation_ai.yaml: prices, caps and the 10-K search limits of the Claude step."""
 
     version: str
     model: str

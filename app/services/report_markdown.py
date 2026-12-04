@@ -25,12 +25,10 @@ def shorten(report: Report) -> Report:
 def render_markdown(report: Report, mode: str = FULL) -> str:
     if mode == SHORT:
         report = shorten(report)
-    out: list[str] = [
-        f"# {report.ticker} — Valuation Report",
-        "",
-        report.as_of.strftime("%b %d, %Y"),
-        "",
-    ]
+    byline = report.as_of.strftime("%b %d, %Y") + (
+        f" · {report.opening.author}" if report.opening.author else ""
+    )
+    out: list[str] = [f"# {report.ticker} — Valuation Report", "", byline, ""]
     out += _opening(report)
     for step in report.steps:
         out += _step(step)
@@ -43,18 +41,22 @@ def render_markdown(report: Report, mode: str = FULL) -> str:
 
 
 def _opening(report: Report) -> list[str]:
+    """The top: Bottom line, Disclosure (if any), then "## Opening" with Step 0 and the lines about
+    the company. A line with no text is left out."""
     o = report.opening
-    lines = [
-        "## Opening: the map",
-        "",
-        f"**The bottom line up front:** {o.bottom_line}",
-        "",
-        f"`{o.flow}`",
-        "",
-    ]
-    if o.about:
-        lines += [f"**What {report.company_name} does:** {o.about}", ""]
-    lines += [o.disclaimer + (f" {o.disclosure}" if o.disclosure else ""), ""]
+    lines = [f"**Bottom line:** {o.bottom_line}", ""]
+    if o.disclosure:
+        lines += [f"**Disclosure:** {o.disclosure}", ""]
+    lines += ["## Opening", ""]
+    if o.screen:
+        lines += [o.screen, ""]
+    for label, text in (
+        ("What the company does", o.about),
+        ("What's special about this case", o.special),
+        ("Unusual event", o.unusual_event),
+    ):
+        if text:
+            lines += [f"**{label}:** {text}", ""]
     return lines
 
 

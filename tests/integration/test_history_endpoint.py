@@ -141,7 +141,7 @@ def test_a_report_with_no_body_uses_the_rule_defaults_and_the_offline_price() ->
     report = response.json()
     step3 = next(s for s in report["steps"] if s["id"] == "3")
     assert step3["blocks"][0]["results"]["A2"] is not None  # a default, from the rules
-    assert report["opening"]["bottom_line"].startswith("At $100.00")  # the fixture price
+    assert "against a price of $100.00" in report["opening"]["bottom_line"]  # the fixture price
 
 
 def test_the_report_can_be_asked_for_as_markdown_and_in_short_mode() -> None:

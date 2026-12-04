@@ -20,17 +20,19 @@ def full(golden) -> str:  # type: ignore[no-untyped-def]
 
 def test_the_document_opens_like_the_reference_report(full: str) -> None:
     assert full.startswith("# TSLA — Valuation Report\n")
-    assert "## Opening: the map" in full
-    assert "**The bottom line up front:** At $400.00" in full
-    assert "`data → history → assumptions → DCF" in full
-    assert "This report is a learning exercise, not investment advice." in full
+    bottom = full.index("**Bottom line:** Under my assumptions the value is about $49.81")
+    assert bottom < full.index("## Opening") < full.index("**Step 0, quick screen:")
+    assert "This is not investment advice." in full[bottom : full.index("## Opening")]
+    assert "`data → history → assumptions → DCF" not in full  # the map line is gone
+    assert "market cap" not in full[: full.index("## Step 1")]
+    assert "**Disclosure:**" not in full  # TSLA is not on the disclosure list
 
 
 def test_every_step_is_a_heading_in_order(full: str) -> None:
     titles = re.findall(r"^## (Step \d+: .+)$", full, flags=re.M)
 
     assert [t.split(":")[0] for t in titles] == [f"Step {n}" for n in range(1, 12)]
-    assert full.index("## Opening: the map") < full.index("## Step 1") < full.index("## Glossary")
+    assert full.index("## Opening") < full.index("## Step 1") < full.index("## Glossary")
     assert full.index("## Step 11") < full.index("## Glossary") < full.index("## Sources")
 
 
@@ -106,10 +108,8 @@ def test_shorten_does_not_change_the_original_report(golden) -> None:  # type: i
 def test_the_disclosure_and_sources_are_in_the_document(golden) -> None:  # type: ignore[no-untyped-def]
     from dataclasses import replace
 
-    opening = replace(
-        golden.report.opening, disclosure="Disclosure: I'm Claude, made by Anthropic."
-    )
+    opening = replace(golden.report.opening, disclosure="I'm a model made by Anthropic.")
     text = render_markdown(replace(golden.report, opening=opening))
 
-    assert "Disclosure: I'm Claude, made by Anthropic." in text
+    assert "**Disclosure:** I'm a model made by Anthropic." in text
     assert "## Sources" in text and "SEC EDGAR XBRL company facts" in text

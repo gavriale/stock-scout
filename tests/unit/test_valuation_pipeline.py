@@ -32,8 +32,8 @@ def test_extraction_rebuilds_the_golden_inputs_from_xbrl_rows() -> None:
 def test_the_report_has_all_eleven_steps_in_order(report) -> None:  # type: ignore[no-untyped-def]
     assert [s.id for s in report.steps] == [str(n) for n in range(1, 12)]
     assert report.stages_built == ["1-2", "3-6", "7-11"]
-    assert "1,581.1 billion" in report.opening.bottom_line
-    assert "$49.8" in report.opening.bottom_line
+    assert "about $49.81 per share" in report.opening.bottom_line
+    assert "billion in the market" not in report.opening.bottom_line  # no market-cap sentence
 
 
 def test_step_4_shows_the_report_derivation(report) -> None:  # type: ignore[no-untyped-def]

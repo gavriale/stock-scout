@@ -43,6 +43,42 @@ ranges:
   A5: { min: 10, max: 22 }
   A6: { min: 0.0, hard: true }
 
+# --- The revenue-margin model ---
+# A company with no usable cash flow to project (Planet Labs) is valued on revenue and a margin that
+# moves in a straight line from today's (FCF - SBC) margin to A6 by year 10: FCF_t = revenue_t x
+# margin_t. Everything after the cash-flow projection (PV, terminal value, net cash, per share,
+# margin of safety, sensitivity, scenarios, expected value, decision rules, Graham) is the same.
+# The report says why it switched. docs/SKILL.md has the rule.
+margin_model:
+  switch:
+    ttm_fcf_at_or_below: 0.0 # TTM free cash flow (OCF - CapEx) at or below this: switch
+    negative_fcf_years: 3 # ... or FCF negative in at least this many ...
+    lookback_years: 5 # ... of the last this many fiscal years
+  growth_basis_years: 5 # A2 starts from the revenue CAGR over this many years
+  haircut: 0.25 # ... with this haircut
+  discount_rate: 0.12 # A4: an unprofitable company
+  terminal_multiple: 15 # A5, on year-10 FCF
+  end_margin: 0.15 # A6: the year-10 (FCF - SBC) margin
+  scenarios:
+    # a scenario moves A2 and A3 by this many percentage points and sets its own A6
+    bear: { growth_shift_pp: -10, end_margin: 0.05 }
+    bull: { growth_shift_pp: 10, end_margin: 0.25 }
+  sensitivity:
+    margin_offsets_pp: [-10, 0, 10] # rows of the first grid (A6), around the base value
+    growth_offsets_pp: [-10, 0, 10] # columns of the first grid (A2), around the base value
+    multiple_extremes: [10, 20] # the outer values of the multiple axis of the second grid
+    r_offsets_pp: [-1, 0, 1]
+  reverse_margin: { lower: -0.5, upper: 1.0 } # the search range for the margin the price needs
+  # Ranges for this model's ledger (an override outside needs a written reason; `hard` never).
+  ranges:
+    A1: { min: 0.0, hard: true }
+    A2: { min: -0.30, max: 0.60 }
+    A3: { min: -0.10, max: 0.40 }
+    A4: { min: 0.07, max: 0.20 }
+    A5: { min: 8, max: 25 }
+    A6: { min: -0.20, max: 0.50 }
+    A8: { min: 0.0, hard: true }
+
 sensitivity:
   g1_offsets_pp: [-4, 0, 8] # the g1 axis of the first grid, around the base value
   r_offsets_pp: [-1, 0, 1]
@@ -55,6 +91,7 @@ reverse_dcf:
   reference_fcf_margin: 0.15 # "at a 15% FCF margin the business would need revenue of ..."
 
 margin_of_safety_min: 0.25 # Graham: at least 25-30%
+margin_of_safety_high: 0.30 # ... the top of that range
 
 # --- Step 7: scenarios and decision rules ---
 scenarios:
@@ -120,11 +157,27 @@ glossary:
 
 opening:
   flow: "data → history → assumptions → DCF → margin of safety → reverse DCF → inversion → moat → management → Graham → summary"
-  disclaimer: This report is a learning exercise, not investment advice. It shows the value under the stated assumptions, not "the fair value".
+  disclaimer: This report is a learning exercise, not investment advice.
+  # The byline under the title is "<date> · <author>"; with no author it is the date alone.
+  author: ""
   # Where Claude (made by Anthropic) has a conflict of interest: Anthropic's major partners and
-  # competitors. SKILL.md asks for a disclosure line for these.
-  disclosure_text: "Disclosure: I'm Claude, made by Anthropic. {company} is a major partner or competitor of Anthropic."
+  # competitors. SKILL.md asks for a disclosure line for these. {relationship} is one sentence on
+  # the relationship: written by the model in the AI step, `disclosure_relation_default` otherwise.
+  disclosure_text: "I'm a model made by Anthropic. {relationship} Take the judgment calls here with a grain of salt."
+  disclosure_relation_default: "{company} is a major partner or competitor of Anthropic."
   disclosure_tickers: [AMZN, GOOGL, NVDA, MSFT, META, AAPL]
+
+# Step 0, the quick screen: the most the business could be worth under generous assumptions. If even
+# that is below the price, the verdict is Stop (the report still runs).
+#   A1 = max(3-year average FCF - SBC, TTM owner earnings)
+#   g1 = min(max(10-year revenue CAGR, 5-year operating-income CAGR), growth_cap); g2 halfway to
+#   the long-run rate; ceiling = the DCF per share at r and M below.
+quick_screen:
+  discount_rate: 0.09
+  terminal_multiple: 22
+  growth_cap: 0.25
+  revenue_cagr_years: 10
+  operating_income_cagr_years: 5
 
 blocks:
   "3":

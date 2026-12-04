@@ -271,4 +271,6 @@ def test_a_missing_share_count_is_said_so_and_the_bottom_line_does_not_print_n_a
     assert valuation.ledger.value("A6") is None
     assert "No share count is available" in valuation.ledger.items["A6"].reason
     assert "n/a" not in bottom_line("Acme", valuation)
-    assert "cannot be computed (no share count)" in bottom_line("Acme", valuation)
+    assert "No share count is available, so there is no value per share" in bottom_line(
+        "Acme", valuation
+    )

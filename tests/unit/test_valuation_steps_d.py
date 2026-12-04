@@ -297,7 +297,7 @@ def test_practice_questions_have_reference_answers_that_are_not_rendered(golden)
 def test_the_opening_and_glossary(golden) -> None:  # type: ignore[no-untyped-def]
     report = golden.report
 
-    assert "and $315.06 in the bull case" in report.opening.bottom_line
+    assert "in that scenario the value falls to $17.70" in report.opening.bottom_line
     assert report.opening.flow.startswith("data → history → assumptions → DCF")
     assert report.opening.disclosure is None  # TSLA is not in the disclosure list
     terms = [t for t, _ in report.glossary]
@@ -308,8 +308,8 @@ def test_the_anthropic_disclosure_appears_only_for_listed_tickers() -> None:
     from app.services.report_builder import disclosure
 
     assert disclosure("NVDA", "NVIDIA", MODEL) == (
-        "Disclosure: I'm Claude, made by Anthropic. "
-        "NVIDIA is a major partner or competitor of Anthropic."
+        "I'm a model made by Anthropic. NVIDIA is a major partner or competitor of Anthropic. "
+        "Take the judgment calls here with a grain of salt."
     )
     assert disclosure("nvda", "NVIDIA", MODEL) is not None
     assert disclosure("TSLA", "Tesla", MODEL) is None

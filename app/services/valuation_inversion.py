@@ -7,21 +7,24 @@ config/valuation_model.yaml; an override goes through the same gate as the ledge
 its usual range needs a written reason).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.services.config_models import ValuationModelConfig
 from app.services.history_calc import HistoryAnalysis
 from app.services.report_doc import Step, Table, frac_pct, num, pct, usd
 from app.services.valuation_assumptions import (
+    CASH_FLOW,
+    REVENUE_MARGIN,
     AssumptionRejectedError,
     Override,
     validate_override,
 )
 from app.services.valuation_dcf import DcfInputs, DcfResult, halfway, run_dcf, solve_increasing
 from app.services.valuation_model import Valuation, a1_alternatives
-from app.services.valuation_steps import make_block
+from app.services.valuation_steps import make_block, tv_share_text
 
 SCENARIO_IDS = ("A1", "A2", "A3", "A5")
+MARGIN_SCENARIO_IDS = ("A2", "A3", "A6")  # the revenue-margin model's scenarios move these
 STORIES = {
     "bear": "The cash flow is cut to the stricter base and growth stalls.",
     "base": "History continues: the ledger's assumptions.",
@@ -78,6 +81,8 @@ def build_scenarios(
         raise AssumptionRejectedError(
             f"Scenario overrides exist for bear and bull, not {sorted(unknown)}."
         )
+    if base_inputs.is_margin_model:
+        return _build_margin_scenarios(valuation, base_inputs, overrides, probabilities, config)
     alternatives = dict(a1_alternatives(analysis, config.defaults.a1_years))
     bases = {
         "fcf_minus_sbc": alternatives.get("average FCF − SBC"),
@@ -88,7 +93,11 @@ def build_scenarios(
     for name in ("bear", "bull"):
         rule = config.scenarios[name]
         mine = overrides.get(name, {})
-        outside = [id for id, o in mine.items() if not validate_override(_check_id(id), o, config)]
+        outside = [
+            id
+            for id, o in mine.items()
+            if not validate_override(_check_id(id, CASH_FLOW), o, config)
+        ]
         a1 = mine["A1"].value if "A1" in mine else bases.get(rule.a1)
         if a1 is None or a1 <= 0:
             return None  # the scenario's cash-flow base is missing or not positive
@@ -106,10 +115,43 @@ def build_scenarios(
     return {k: scenarios[k] for k in ("bear", "base", "bull")}
 
 
-def _check_id(id: str) -> str:
-    if id not in SCENARIO_IDS:
+def _build_margin_scenarios(
+    valuation: Valuation,
+    base_inputs: DcfInputs,
+    overrides: dict[str, dict[str, Override]],
+    probabilities: dict[str, float],
+    config: ValuationModelConfig,
+) -> dict[str, Scenario] | None:
+    """Bear and bull for the revenue-margin model: each moves A2 and A3 (by the configured number
+    of percentage points) and sets its own year-10 margin A6; everything else is the base's."""
+    assert valuation.base is not None
+    scenarios = {"base": Scenario("base", base_inputs, valuation.base, probabilities["base"])}
+    for name in ("bear", "bull"):
+        rule = config.margin_model.scenarios[name]
+        mine = overrides.get(name, {})
+        outside = [
+            id
+            for id, o in mine.items()
+            if not validate_override(_check_id(id, REVENUE_MARGIN), o, config, REVENUE_MARGIN)
+        ]
+        shift = rule.growth_shift_pp / 100
+        inputs = replace(
+            base_inputs,
+            g1=mine["A2"].value if "A2" in mine else base_inputs.g1 + shift,
+            g2=mine["A3"].value if "A3" in mine else base_inputs.g2 + shift,
+            margin_end=mine["A6"].value if "A6" in mine else rule.end_margin,
+        )
+        scenarios[name] = Scenario(
+            name, inputs, run_dcf(inputs, config.projection_years), probabilities[name], outside
+        )
+    return {k: scenarios[k] for k in ("bear", "base", "bull")}
+
+
+def _check_id(id: str, model: str = CASH_FLOW) -> str:
+    allowed = MARGIN_SCENARIO_IDS if model == REVENUE_MARGIN else SCENARIO_IDS
+    if id not in allowed:
         raise AssumptionRejectedError(
-            f"A scenario can override {', '.join(SCENARIO_IDS)}, not '{id}' (the rest is shared)."
+            f"A scenario can override {', '.join(allowed)}, not '{id}' (the rest is shared)."
         )
     return id
 
@@ -208,24 +250,39 @@ def step7(
     price = valuation.price
     bear, base, bull = (s[k].result.value_per_share for k in ("bear", "base", "bull"))
     header = ["", "Bear", "Base", "Bull"]
+    margin_model = valuation.model == REVENUE_MARGIN
+    stories = _margin_stories(config) if margin_model else STORIES
     table = Table(
         header,
         [
-            ["A1", *[num(s[k].inputs.a1) for k in ("bear", "base", "bull")]],
+            [
+                "A1 (revenue_0)" if margin_model else "A1",
+                *[num(s[k].inputs.a1) for k in ("bear", "base", "bull")],
+            ],
             [
                 "g1 / g2",
                 *[f"{_p(s[k].inputs.g1)} / {_p(s[k].inputs.g2)}" for k in ("bear", "base", "bull")],
             ],
+            *(
+                [
+                    [
+                        "A6 (year-10 margin)",
+                        *[_p(s[k].inputs.margin_end or 0.0) for k in ("bear", "base", "bull")],
+                    ]
+                ]
+                if margin_model
+                else []
+            ),
             ["r", *[_p(s[k].inputs.r) for k in ("bear", "base", "bull")]],
             ["M", *[f"{s[k].inputs.multiple:g}" for k in ("bear", "base", "bull")]],
-            ["The story", STORIES["bear"], STORIES["base"], STORIES["bull"]],
+            ["The story", stories["bear"], stories["base"], stories["bull"]],
             [
                 "**Value per share**",
                 *[f"**{usd(s[k].result.value_per_share)}**" for k in ("bear", "base", "bull")],
             ],
             [
                 "Terminal value share",
-                *[pct(s[k].result.terminal_share * 100, 1) for k in ("bear", "base", "bull")],
+                *[tv_share_text(s[k].result.terminal_share) for k in ("bear", "base", "bull")],
             ],
         ],
         title="Three scenarios",
@@ -309,6 +366,7 @@ def step7(
                     "multiple": s[k].inputs.multiple,
                     "shares": s[k].inputs.shares,
                     "net_cash": s[k].inputs.net_cash,
+                    **({"margin_end": s[k].inputs.margin_end} if margin_model else {}),
                 }
                 for k in ("bear", "base", "bull")
             },
@@ -328,6 +386,17 @@ def _p(x: float) -> str:
     return f"{x * 100:.2f}".rstrip("0").rstrip(".") + "%"
 
 
+def _margin_stories(config: ValuationModelConfig) -> dict[str, str]:
+    """The scenario stories of the revenue-margin model, from the configured defaults."""
+    out = {"base": "History continues: the ledger's assumptions."}
+    for name, rule in config.margin_model.scenarios.items():
+        out[name] = (
+            f"Revenue growth {rule.growth_shift_pp:+g} points in both phases, and the year-10 "
+            f"margin reaches {frac_pct(rule.end_margin)}, unless overridden."
+        )
+    return out
+
+
 def _bull_growth_needed(
     inputs: DcfInputs, price: float, config: ValuationModelConfig
 ) -> float | None:
@@ -335,16 +404,6 @@ def _bull_growth_needed(
     rd = config.reverse_dcf
 
     def value(g1: float) -> float:
-        return run_dcf(
-            DcfInputs(
-                inputs.a1,
-                g1,
-                halfway(g1, long_run),
-                inputs.r,
-                inputs.multiple,
-                inputs.shares,
-                inputs.net_cash,
-            )
-        ).value_per_share
+        return run_dcf(replace(inputs, g1=g1, g2=halfway(g1, long_run))).value_per_share
 
     return solve_increasing(value, rd.lower, rd.upper, price, rd.iterations)

@@ -4,12 +4,13 @@ back, and practice questions with their reference answers (kept out of the rende
 The paragraph is templated from the numbers; the later language-model step may rewrite it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.services.config_models import ValuationHistoryConfig, ValuationModelConfig
 from app.services.history_calc import TTM, HistoryAnalysis
 from app.services.report_doc import Step, Table, frac_pct, num, pct, usd
-from app.services.valuation_dcf import DcfInputs, run_dcf
+from app.services.valuation_assumptions import REVENUE_MARGIN
+from app.services.valuation_dcf import run_dcf
 from app.services.valuation_inversion import Inversion
 from app.services.valuation_moat import MoatAssessment
 from app.services.valuation_model import Valuation
@@ -35,6 +36,8 @@ def _nearest(values: list[float], target: float) -> int:
 def effects(valuation: Valuation) -> list[Effect]:
     """How far the base value moves across the tested range of one assumption, the others fixed.
     Read off the two sensitivity grids, so the numbers match them exactly."""
+    if valuation.model == REVENUE_MARGIN:
+        return _margin_effects(valuation)
     g, i = valuation.grids, valuation.base_inputs
     if g is None or i is None:
         return []
@@ -71,6 +74,45 @@ def effects(valuation: Valuation) -> list[Effect]:
     return sorted(out, key=lambda e: e.size, reverse=True)
 
 
+def _margin_effects(valuation: Valuation) -> list[Effect]:
+    """The same ranking for the revenue-margin model, read off its two grids (A6 x A2 and
+    A5 x r), so the numbers match them exactly."""
+    g, i = valuation.margin_grids, valuation.base_inputs
+    if g is None or i is None or i.margin_end is None:
+        return []
+    row = _nearest(g.margin_values, i.margin_end)
+    col = _nearest(g.g1_values, i.g1)
+    m_row = _nearest(g.multiples, i.multiple)
+    r_col = _nearest(g.r_values, i.r)
+    out = [
+        Effect(
+            "A2, g1",
+            f"{_p(g.g1_values[0])} → {_p(g.g1_values[-1])}",
+            g.margin_by_g1[row][0],
+            g.margin_by_g1[row][-1],
+        ),
+        Effect(
+            "A6, year-10 margin",
+            f"{_p(g.margin_values[0])} → {_p(g.margin_values[-1])}",
+            g.margin_by_g1[0][col],
+            g.margin_by_g1[-1][col],
+        ),
+        Effect(
+            "A5, M",
+            f"{g.multiples[0]:g} → {g.multiples[-1]:g}",
+            g.multiple_by_r[0][r_col],
+            g.multiple_by_r[-1][r_col],
+        ),
+        Effect(
+            "A4, r",
+            f"{_p(g.r_values[0])} → {_p(g.r_values[-1])}",
+            g.multiple_by_r[m_row][0],
+            g.multiple_by_r[m_row][-1],
+        ),
+    ]
+    return sorted(out, key=lambda e: e.size, reverse=True)
+
+
 def _p(x: float) -> str:
     return f"{x * 100:.2f}".rstrip("0").rstrip(".") + "%"
 
@@ -102,9 +144,23 @@ def practice(
             )
         )
     latest = next((c for c in analysis.columns if c.label == TTM), None) or analysis.columns[-1]
-    if latest.revenue:
+    shares_id = "A8" if valuation.model == REVENUE_MARGIN else "A6"
+    if valuation.model == REVENUE_MARGIN and i.margin_end is not None:
+        points = s.practice_margin_drop_points
+        lower = run_dcf(replace(i, margin_end=i.margin_end - points / 100))
+        pairs.append(
+            (
+                f"If the year-10 margin A6 ended {points:g} points lower, which of the "
+                "assumptions changes, and by roughly how much does the base value fall?",
+                f"A6 falls from {_p(i.margin_end)} to {_p(i.margin_end - points / 100)}, and the "
+                f"margin line from today's {_p(i.margin_start or 0.0)} bends with it. The base "
+                f"value falls from {usd(base.value_per_share)} to {usd(lower.value_per_share)} "
+                f"({pct((lower.value_per_share / base.value_per_share - 1) * 100, 1)}).",
+            )
+        )
+    elif latest.revenue:
         drop = latest.revenue * s.practice_margin_drop_points / 100 * (1 - history.tax_rate)
-        lower = run_dcf(DcfInputs(i.a1 - drop, i.g1, i.g2, i.r, i.multiple, i.shares, i.net_cash))
+        lower = run_dcf(replace(i, a1=i.a1 - drop))
         pairs.append(
             (
                 f"If operating margin fell {s.practice_margin_drop_points:g} points, which "
@@ -122,7 +178,7 @@ def practice(
     scale = 1 - 1 / (1 + x)
     pairs.append(
         (
-            f"The share count (A6) rises {frac_pct(x)} through new issuance. By how many "
+            f"The share count ({shares_id}) rises {frac_pct(x)} through new issuance. By how many "
             "dollars per share "
             "does the value fall, and why is the dollar loss larger in the bull case than in "
             "the bear case?",
@@ -158,26 +214,48 @@ def summary_paragraph(
     rd = valuation.reverse
     if rd is not None and rd.implied_growth is not None:
         history = {g.label: g.value_pct for g in analysis.growth}
-        five = history.get("FCF, 5 years")
-        peak = next((v for k, v in history.items() if k.startswith("FCF, from the peak")), None)
-        bits = []
-        if five is not None:
-            bits.append(f"{pct(five, 1)} a year over five years")
-        if peak is not None:
-            bits.append(f"{pct(peak, 1)} a year since the peak")
-        parts.append(
-            f"The market assumes FCF growth of {pct(rd.implied_growth * 100, 1)} a year for a "
-            "decade; history shows "
-            + (" and ".join(bits) if bits else "no computable growth")
-            + "."
-        )
+        if valuation.model == REVENUE_MARGIN:
+            five = history.get("Revenue, 5 years")
+            margin_end = valuation.base_inputs.margin_end if valuation.base_inputs else None
+            parts.append(
+                f"The market assumes revenue growth of {pct(rd.implied_growth * 100, 1)} a year "
+                f"for a decade at a {_p(margin_end or 0.0)} year-10 margin; history shows "
+                + (
+                    f"{pct(five, 1)} a year over five years"
+                    if five is not None
+                    else "no " "computable growth"
+                )
+                + "."
+            )
+        else:
+            five = history.get("FCF, 5 years")
+            peak = next((v for k, v in history.items() if k.startswith("FCF, from the peak")), None)
+            bits = []
+            if five is not None:
+                bits.append(f"{pct(five, 1)} a year over five years")
+            if peak is not None:
+                bits.append(f"{pct(peak, 1)} a year since the peak")
+            parts.append(
+                f"The market assumes FCF growth of {pct(rd.implied_growth * 100, 1)} a year for a "
+                "decade; history shows "
+                + (" and ".join(bits) if bits else "no computable growth")
+                + "."
+            )
     ledger = valuation.ledger
-    parts.append(
-        f"The moat is rated '{moat.rating}', which supports a terminal multiple of "
-        f"{ledger.value('A5'):g}."
-        if ledger.value("A5") is not None
-        else f"The moat is rated '{moat.rating}'."
-    )
+    if valuation.model == REVENUE_MARGIN:
+        parts.append(
+            f"The moat is rated '{moat.rating}'; the terminal multiple is {ledger.value('A5'):g} "
+            "times year-10 FCF."
+            if ledger.value("A5") is not None
+            else f"The moat is rated '{moat.rating}'."
+        )
+    else:
+        parts.append(
+            f"The moat is rated '{moat.rating}', which supports a terminal multiple of "
+            f"{ledger.value('A5'):g}."
+            if ledger.value("A5") is not None
+            else f"The moat is rated '{moat.rating}'."
+        )
     passed = sum(1 for _, _, ok in inversion.rules if ok)
     parts.append(f"{passed} of {len(inversion.rules)} decision rules pass.")
     return " ".join(parts)

@@ -72,11 +72,25 @@ class Step:
 
 @dataclass
 class Opening:
+    """The top of the report: the verdict first, then Step 0 and a few lines on the company.
+
+    `bottom_line` is the text after "Bottom line:"; `disclosure` the text after "Disclosure:";
+    `screen` the whole Step 0 line (with its **bold** verdict). `about`, `special` and
+    `unusual_event` are the "What the company does", "What's special about this case" and "Unusual
+    event" lines (None = the line is left out). `flow` and `disclaimer` are kept in the data but no
+    longer printed. `numbers` holds what the bottom line was composed from, so the language-model
+    step can recompose it with its own phrases; it is not part of the API's answer."""
+
     bottom_line: str
     flow: str
     about: str | None
     disclaimer: str
     disclosure: str | None = None
+    author: str | None = None
+    screen: str | None = None
+    special: str | None = None
+    unusual_event: str | None = None
+    numbers: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -90,3 +104,62 @@ class Report:
     sources: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     stages_built: list[str] = field(default_factory=list)  # e.g. ["1-2", "3-6"]
+
+
+def report_from_dict(data: dict[str, Any]) -> Report:
+    """A Report from the JSON that was stored (`ReportOut`'s shape), so a stored report can be
+    shortened and rendered as Markdown exactly like a freshly built one."""
+
+    def table(t: dict[str, Any]) -> Table:
+        return Table(t["header"], t["rows"], t.get("title"), t.get("note"))
+
+    def block(b: dict[str, Any]) -> Block:
+        return Block(
+            id=b["id"],
+            title=b["title"],
+            what_we_do=b["what_we_do"],
+            why=b["why"],
+            formula=b.get("formula"),
+            substitution=b.get("substitution", []),
+            results=b.get("results", {}),
+            transition=b.get("transition", ""),
+            headline=b.get("headline"),
+            what_it_means=b.get("what_it_means"),
+            pitfall=b.get("pitfall"),
+            tables=[table(t) for t in b.get("tables", [])],
+            bullets=b.get("bullets", []),
+        )
+
+    def step(s: dict[str, Any]) -> Step:
+        return Step(
+            id=s["id"],
+            title=s["title"],
+            blocks=[block(b) for b in s.get("blocks", [])],
+            tables=[table(t) for t in s.get("tables", [])],
+            bullets=s.get("bullets", []),
+            paragraph=s.get("paragraph"),
+            transition=s.get("transition"),
+        )
+
+    o = data["opening"]
+    return Report(
+        ticker=data["ticker"],
+        company_name=data["company_name"],
+        as_of=date.fromisoformat(str(data["as_of"])),
+        opening=Opening(
+            o["bottom_line"],
+            o["flow"],
+            o.get("about"),
+            o["disclaimer"],
+            o.get("disclosure"),
+            o.get("author"),
+            o.get("screen"),
+            o.get("special"),
+            o.get("unusual_event"),
+        ),
+        steps=[step(s) for s in data.get("steps", [])],
+        glossary=[(g[0], g[1]) for g in data.get("glossary", [])],
+        sources=data.get("sources", []),
+        notes=data.get("notes", []),
+        stages_built=data.get("stages_built", []),
+    )
