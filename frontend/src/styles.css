@@ -397,3 +397,30 @@ blockquote { margin: 0.25rem 0 0; padding-left: 0.7rem; border-left: 3px solid v
 .advanced-body label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; }
 .advanced-body textarea, .advanced-body input { font: inherit; padding: 0.4rem 0.55rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 .toolbar select { font: inherit; padding: 0.4rem 0.55rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+
+/* brief: statements with their citations */
+.brief-item { margin: 0 0 0.9rem; }
+.brief-item p { margin: 0 0 0.35rem; }
+.citations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--muted); }
+.citations details { display: inline; }
+.citations summary { display: inline; cursor: pointer; }
+.citations blockquote { margin: 0.4rem 0 0.2rem; padding: 0.5rem 0.8rem; border-left: 3px solid var(--line); background: var(--tag); border-radius: 0 8px 8px 0; color: var(--fg); }
+
+/* valuation: progress of a background report, and the AI toggle */
+.stages { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.stage.pending { color: var(--muted); }
+.stage.active { font-weight: 500; }
+.stage.failed { color: var(--bad); }
+.stage.done { color: var(--ok); }
+.check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
+.check input { width: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.toolbar .check input { flex: 0 0 auto; text-transform: none; }
+
+/* Markdown the model wrote (the Ask answer) */
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown p { margin: 0 0 0.7rem; }
+.markdown ul, .markdown ol { margin: 0 0 0.8rem; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.markdown strong { font-weight: 600; }
+.markdown code { font-size: 0.9em; background: var(--tag); padding: 0.05rem 0.3rem; border-radius: 4px; }

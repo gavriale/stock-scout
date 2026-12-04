@@ -13,6 +13,9 @@ export default defineConfig({
     proxy: {
       "/companies": API,
       "/health": API,
+      "/valuation-jobs": API,
+      "/valuations": API,
+      "/agent": API,
     },
   },
   test: {

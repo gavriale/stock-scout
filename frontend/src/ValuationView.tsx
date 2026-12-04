@@ -158,21 +158,39 @@ export default function ValuationView({ report }: { report: ValuationReport }) {
         <h2 id="opening" className="panel-title">
           {report.ticker} — Valuation Report
         </h2>
-        <p className="muted">{report.as_of}</p>
+        <p className="muted">
+          {report.as_of}
+          {opening.author ? ` · ${opening.author}` : ""}
+        </p>
         <p>
-          <b>The bottom line up front:</b> {opening.bottom_line}
+          <b>Bottom line:</b> {opening.bottom_line}
         </p>
-        <p className="flow">
-          <code>{opening.flow}</code>
-        </p>
-        {opening.about && (
+        {opening.disclosure && (
           <p>
-            <b>What {report.company_name} does:</b> {opening.about}
+            <b>Disclosure:</b> {opening.disclosure}
           </p>
         )}
-        <p className="muted">
-          {opening.disclaimer} {opening.disclosure}
-        </p>
+        <h3>Opening</h3>
+        {opening.screen && (
+          <p>
+            <Inline text={opening.screen} />
+          </p>
+        )}
+        {opening.about && (
+          <p>
+            <b>What the company does:</b> {opening.about}
+          </p>
+        )}
+        {opening.special && (
+          <p>
+            <b>What&apos;s special about this case:</b> {opening.special}
+          </p>
+        )}
+        {opening.unusual_event && (
+          <p>
+            <b>Unusual event:</b> {opening.unusual_event}
+          </p>
+        )}
       </section>
       {report.steps.map((step) => (
         <Step key={step.id} step={step} />

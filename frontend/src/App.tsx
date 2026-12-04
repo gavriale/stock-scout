@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { BookIcon, KeyIcon, Logo, SearchIcon } from "./icons";
+import AskPage from "./AskPanel";
+import BriefPage from "./BriefPanel";
+import { BookIcon, ChatIcon, DocumentIcon, KeyIcon, Logo, SearchIcon } from "./icons";
 import ValuationPage from "./ValuationPanel";
 import { links, useRoute, type Route } from "./nav";
 import { SessionProvider, useSession } from "./session";
@@ -9,6 +11,8 @@ type NavItem = { page: Route["page"]; label: string; href: string; icon: ReactNo
 
 const MAIN_NAV: NavItem[] = [
   { page: "valuation", label: "Valuation", href: links.valuation, icon: <BookIcon /> },
+  { page: "brief", label: "Brief", href: links.brief, icon: <DocumentIcon /> },
+  { page: "ask", label: "Ask", href: links.ask, icon: <ChatIcon /> },
 ];
 const ACCOUNT_NAV: NavItem[] = [
   { page: "settings", label: "Settings", href: links.settings, icon: <KeyIcon /> },
@@ -37,7 +41,7 @@ function Sidebar({ current }: { current: Route["page"] }) {
 }
 
 function TopBar() {
-  const { companies } = useSession();
+  const { valuations } = useSession();
   const input = useRef<HTMLInputElement>(null);
 
   // Ctrl+K (or Cmd+K) jumps to the search box, as in the console this layout borrows from.
@@ -75,9 +79,9 @@ function TopBar() {
           placeholder="Search tickers…"
         />
         <datalist id="search-tickers">
-          {companies.map((c) => (
-            <option key={c.ticker} value={c.ticker}>
-              {c.name}
+          {valuations.map((v) => (
+            <option key={v.ticker} value={v.ticker}>
+              {v.company_name}
             </option>
           ))}
         </datalist>
@@ -98,6 +102,8 @@ function Shell() {
       <Sidebar current={route.page} />
       <main className="content">
         {route.page === "valuation" && <ValuationPage initialTicker={route.ticker} />}
+        {route.page === "ask" && <AskPage />}
+        {route.page === "brief" && <BriefPage initialTicker={route.ticker} />}
         {route.page === "settings" && <Settings />}
       </main>
     </div>

@@ -47,6 +47,10 @@ export type ValuationReport = {
     about: string | null;
     disclaimer: string;
     disclosure: string | null;
+    author: string | null;
+    screen: string | null;
+    special: string | null;
+    unusual_event: string | null;
   };
   steps: ReportStep[];
   glossary: string[][];
@@ -110,6 +114,20 @@ async function request<T>(
 export const listCompanies = (apiKey: string) =>
   request<CompanyListItem[]>("GET", "/companies", apiKey);
 
+/** A company that has a stored valuation: the newest one, without the report itself. */
+export type StoredValuationSummary = {
+  ticker: string;
+  company_name: string;
+  stored_at: string;
+  as_of: string;
+  ai: boolean;
+  customized: boolean;
+};
+
+/** The companies with a stored valuation, most recently stored first (the ticker suggestions). */
+export const listValuations = (apiKey: string) =>
+  request<StoredValuationSummary[]>("GET", "/valuations", apiKey);
+
 /** The valuation report. No model call: arithmetic on SEC's numbers and the price. */
 export const getValuation = (
   ticker: string,
@@ -125,22 +143,36 @@ export const getValuation = (
   );
 
 /** The same report as Markdown text, for saving. */
-export async function getValuationMarkdown(
+export const getValuationMarkdown = (
   ticker: string,
   apiKey: string,
   mode: "full" | "short",
   body: ValuationRequest = {},
+) =>
+  requestText(
+    "POST",
+    `/companies/${encodeURIComponent(ticker)}/valuation?format=markdown&mode=${mode}`,
+    apiKey,
+    body,
+  );
+
+/** The Markdown of a finished job's report. It reads the stored report: no second model run. */
+export const getJobMarkdown = (jobId: string, apiKey: string) =>
+  requestText("GET", `/valuation-jobs/${encodeURIComponent(jobId)}/markdown`, apiKey);
+
+async function requestText(
+  method: "GET" | "POST",
+  path: string,
+  apiKey: string,
+  body?: unknown,
 ): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(
-      `/companies/${encodeURIComponent(ticker)}/valuation?format=markdown&mode=${mode}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
-        body: JSON.stringify(body),
-      },
-    );
+    response = await fetch(path, {
+      method,
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
   } catch {
     throw new ApiError("Could not reach the server. Is it running?", 0);
   }
@@ -151,3 +183,104 @@ export async function getValuationMarkdown(
   return response.text();
 }
 
+
+// The cited brief (app/schemas/brief.py): sections whose every statement carries a citation to a
+// 10-K passage (found by retrieval) or to an XBRL figure.
+export type BriefCitation = {
+  kind: "filing_chunk" | "xbrl_fact";
+  label: string;
+  excerpt: string | null;
+};
+
+export type BriefItem = { text: string; citations: BriefCitation[] };
+
+export type BriefSection = {
+  id: string;
+  title: string;
+  status: "supported" | "not_supported";
+  items: BriefItem[];
+  reason: string | null;
+  gaps: string[];
+  dropped_claims: number;
+};
+
+export type Brief = {
+  ticker: string;
+  accession_number: string;
+  filing_date: string;
+  generator: string;
+  disclaimer: string;
+  data_notice: string;
+  sections: BriefSection[];
+  cached: boolean;
+  input_tokens: number;
+  output_tokens: number;
+};
+
+/** The brief of the latest stored 10-K. With the default extractive generator no model is called. */
+export const getBrief = (ticker: string, apiKey: string) =>
+  request<Brief>("POST", `/companies/${encodeURIComponent(ticker)}/brief`, apiKey);
+
+/** Download, split, embed and store the latest 10-K and its figures. Safe to repeat. */
+export async function ingestFiling(ticker: string, apiKey: string): Promise<void> {
+  const path = `/companies/${encodeURIComponent(ticker)}`;
+  await request("POST", `${path}/filings/ingest`, apiKey);
+  await request("POST", `${path}/financials/ingest`, apiKey);
+}
+
+// A report built in the background (app/routers/valuation_jobs.py): poll it for the stage and the
+// running cost of the Claude step, then it carries the report.
+export type JobStage = { id: string; label: string; state: "done" | "active" | "failed" | "pending" };
+
+export type ValuationJob = {
+  id: string;
+  ticker: string;
+  ai: boolean;
+  status: "running" | "done" | "error";
+  stage: string;
+  stages: JobStage[];
+  cost_usd: number;
+  budget_usd: number;
+  searches: number;
+  calls: Record<string, number>;
+  elapsed_seconds: number;
+  error: string | null;
+  /** Today's stored valuation was shown: nothing was built and nothing was spent. */
+  reused: boolean;
+  stored_at: string | null;
+  report: ValuationReport | null;
+};
+
+export const startValuationJob = (
+  ticker: string,
+  apiKey: string,
+  mode: "full" | "short",
+  ai: boolean,
+  body: ValuationRequest = {},
+  rebuild = false,
+) =>
+  request<ValuationJob>("POST", "/valuation-jobs", apiKey, {
+    ticker,
+    mode,
+    ai,
+    rebuild,
+    request: body,
+  });
+
+export const getValuationJob = (jobId: string, apiKey: string) =>
+  request<ValuationJob>("GET", `/valuation-jobs/${encodeURIComponent(jobId)}`, apiKey);
+
+// The agent (app/schemas/agent.py): it picks tools, calls them, and answers.
+export type AskResult = {
+  status: "ok" | "max_steps" | "model_error";
+  answer: string;
+  error: string | null;
+  run_id: string;
+  model_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  tool_calls: { name: string; args: Record<string, unknown>; ok: boolean | null }[];
+};
+
+export const askAgent = (question: string, apiKey: string) =>
+  request<AskResult>("POST", "/agent/ask", apiKey, { question });

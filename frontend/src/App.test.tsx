@@ -23,17 +23,17 @@ test("the app opens on the valuation form", () => {
   expect(screen.getByRole("button", { name: "Build report" })).toBeInTheDocument();
 });
 
-test("valuation and settings are the only pages in the sidebar", () => {
+test("valuation, brief, ask and settings are the only pages in the sidebar", () => {
   routeFetch({ "GET /companies": noCompanies });
   render(<App />);
 
   const nav = screen.getByRole("navigation", { name: "Main" });
   const labels = Array.from(nav.querySelectorAll("a")).map((a) => a.textContent?.trim());
-  expect(labels).toEqual(["Valuation", "Settings"]);
+  expect(labels).toEqual(["Valuation", "Brief", "Ask", "Settings"]);
 });
 
 test("an old link to a removed page falls back to the valuation form", () => {
-  window.location.hash = "#/briefs/PL";
+  window.location.hash = "#/agent/PL";
   routeFetch({ "GET /companies": noCompanies });
   render(<App />);
 
