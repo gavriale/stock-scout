@@ -138,6 +138,44 @@ def compact_brief(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+MAX_VALUATION_NOTES = 8
+MAX_RESULT_CHARS = 300  # one block's "what it means" in a compact valuation
+
+
+def compact_valuation(report: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
+    """Shrink a valuation report for the model: the opening's bottom line, each step's result
+    lines, a few notes and the sources. The tables and formulas stay out (they are long, and the
+    model must not recompute them). `meta` says how old the valuation is and who wrote it."""
+    steps = []
+    for step in require(report, "steps", list):
+        results = []
+        for block in step.get("blocks", []):
+            line = block.get("headline")
+            meaning = str(block.get("what_it_means") or "")
+            if line or meaning:
+                results.append(
+                    {
+                        "item": block.get("title"),
+                        "result": line,
+                        "meaning": meaning[:MAX_RESULT_CHARS]
+                        + (" ...[cut]" if len(meaning) > MAX_RESULT_CHARS else ""),
+                    }
+                )
+        steps.append({"step": step.get("title"), "results": results})
+    notes = report.get("notes", [])
+    return {
+        **meta,
+        "ticker": report.get("ticker"),
+        "company": report.get("company_name"),
+        "bottom_line": (report.get("opening") or {}).get("bottom_line"),
+        "steps": steps,
+        "notes": notes[:MAX_VALUATION_NOTES],
+        "omitted_notes": max(len(notes) - MAX_VALUATION_NOTES, 0),
+        "sources": report.get("sources", []),
+        "disclaimer": (report.get("opening") or {}).get("disclaimer"),
+    }
+
+
 # --- the tools ----------------------------------------------------------------
 
 
@@ -239,6 +277,30 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
         body = await api.post_json(f"/companies/{ticker}/brief", idempotent=False)
         return ok_payload(compact_brief(body))
 
+    @wrap("get_valuation")
+    async def get_valuation(ticker: str) -> dict[str, Any]:
+        """The stored valuation, else build the free arithmetic one (no model call)."""
+        try:
+            stored = await api.get_json(f"/companies/{ticker}/valuation/latest")
+            meta = {
+                "from": "stored",
+                "stored_at": stored.get("stored_at"),
+                "as_of": stored.get("as_of"),
+                "written_by_claude": stored.get("ai"),
+                "customized": stored.get("customized"),
+            }
+            return ok_payload(compact_valuation(require(stored, "report", dict), meta))
+        except ToolError as error:
+            if error.kind != "not_found" or "valuation" not in error.message.lower():
+                raise
+        # Nothing stored yet: build it now. Arithmetic on SEC and the price only, and the service
+        # stores it, so the next question reads it back.
+        built = await api.post_json(f"/companies/{ticker}/valuation", idempotent=True)
+        meta = {"from": "built now", "as_of": built.get("as_of"), "written_by_claude": False}
+        return ok_payload(
+            compact_valuation(built, meta), "No valuation was stored, so one was built and saved."
+        )
+
     return [
         StructuredTool.from_function(
             coroutine=list_themes,
@@ -278,6 +340,19 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
                 "figures from SEC. Required before generate_brief. Only works for "
                 "'active' companies. Safe to call again: a stored filing is not "
                 "downloaded twice."
+            ),
+            args_schema=TickerInput,
+        ),
+        StructuredTool.from_function(
+            coroutine=get_valuation,
+            name="get_valuation",
+            description=(
+                "Get a company's valuation report: what the market price implies, a DCF "
+                "value per share (bear, base, bull), margin of safety, moat, Graham's test. "
+                "Returns the newest stored valuation with its date (stored_at, as_of): say how "
+                "old it is, because the price moves. If none is stored it builds the "
+                "arithmetic-only one (free). Works for any SEC-listed ticker. Report what it "
+                "says; never recompute or invent a number."
             ),
             args_schema=TickerInput,
         ),

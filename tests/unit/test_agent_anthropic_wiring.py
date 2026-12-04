@@ -107,7 +107,7 @@ def test_the_real_chat_model_class_drives_the_agent_loop(fake_anthropic: FakeAnt
     assert (result.input_tokens, result.output_tokens) == (240, 60)  # two model calls
 
     first, second = fake_anthropic.requests
-    # The model was offered our five tools, each with a JSON schema.
+    # The model was offered our six tools, each with a JSON schema.
     offered = {t["name"]: t for t in first["tools"]}
     assert set(offered) == {
         "list_themes",
@@ -115,6 +115,7 @@ def test_the_real_chat_model_class_drives_the_agent_loop(fake_anthropic: FakeAnt
         "get_company_score",
         "ingest_10k",
         "generate_brief",
+        "get_valuation",
     }
     assert offered["screen_theme"]["input_schema"]["required"] == ["theme_slug"]
     assert (

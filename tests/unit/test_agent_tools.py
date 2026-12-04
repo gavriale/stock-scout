@@ -261,3 +261,76 @@ def test_a_large_screen_is_shrunk_to_the_output_limit_and_says_so() -> None:
     assert result["data"]["truncated"] is True
     assert result["data"]["omitted"] > 0
     assert result["data"]["results"][0]["ticker"] == "T0"  # the best-ranked are kept
+
+
+# --- get_valuation ------------------------------------------------------------
+
+REPORT = {
+    "ticker": "LEU",
+    "company_name": "Centrus",
+    "opening": {
+        "bottom_line": "At $100, Centrus is worth $2 billion.",
+        "disclaimer": "Not advice.",
+    },
+    "steps": [
+        {
+            "title": "Step 4: DCF",
+            "blocks": [
+                {"title": "DCF", "headline": "$49.81 per share", "what_it_means": "x" * 400},
+                {"title": "Empty", "headline": None, "what_it_means": None},
+            ],
+        }
+    ],
+    "notes": [f"note {i}" for i in range(12)],
+    "sources": ["SEC EDGAR"],
+}
+
+
+def test_get_valuation_reads_the_stored_one_and_shrinks_it() -> None:
+    stored = {
+        "stored_at": "2026-12-04T10:00:00Z",
+        "as_of": "2026-12-04",
+        "ai": True,
+        "customized": False,
+        "report": REPORT,
+    }
+    tools, _ = make_tools(lambda request: httpx.Response(200, json=stored))
+
+    result = call(tools, "get_valuation", ticker="LEU")
+
+    data = result["data"]
+    assert result["ok"] and data["from"] == "stored" and data["as_of"] == "2026-12-04"
+    assert data["written_by_claude"] is True and data["bottom_line"].startswith("At $100")
+    assert data["steps"][0]["results"][0]["result"] == "$49.81 per share"
+    assert len(data["steps"][0]["results"]) == 1  # a block with nothing to say is left out
+    assert data["steps"][0]["results"][0]["meaning"].endswith("...[cut]")
+    assert len(data["notes"]) == 8 and data["omitted_notes"] == 4  # cut, and said so
+
+
+def test_get_valuation_builds_the_free_one_when_none_is_stored() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url.path}")
+        if request.method == "GET":
+            message = "No valuation has been built for LEU yet: POST first."
+            return httpx.Response(404, json={"error": {"message": message}})
+        return httpx.Response(200, json={**REPORT, "as_of": "2026-12-04"})
+
+    tools, _ = make_tools(handler)
+
+    result = call(tools, "get_valuation", ticker="LEU")
+
+    assert seen == ["GET /companies/LEU/valuation/latest", "POST /companies/LEU/valuation"]
+    assert result["ok"] and result["data"]["from"] == "built now"
+    assert result["data"]["written_by_claude"] is False and "built and saved" in result["note"]
+
+
+def test_get_valuation_does_not_hide_an_unrelated_not_found() -> None:
+    tools, _ = make_tools(
+        lambda request: httpx.Response(404, json={"error": {"message": "Unknown ticker 'ZZZ'."}})
+    )
+
+    result = call(tools, "get_valuation", ticker="ZZZ")
+
+    assert result["ok"] is False and result["error"]["kind"] == "not_found"
