@@ -9,6 +9,9 @@ from app.clients.sec.base import FilingRef, SecFilingClient, TickerRef
 from app.config import settings
 from app.core.exceptions import FilingNotFoundError, UpstreamProviderError
 
+CONNECT_ATTEMPTS = 3  # tries for one request when the connection cannot be opened
+CONNECT_RETRY_SECONDS = 1.0  # pause before the next try; grows with each one
+
 _SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 _TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
@@ -75,6 +78,35 @@ class EdgarSecClient(SecFilingClient):
                 )
         raise FilingNotFoundError(f"No 10-K found on EDGAR for CIK {cik}")
 
+    async def get_recent_filing_refs(
+        self, cik: str, forms: tuple[str, ...], limit: int = 2
+    ) -> list[FilingRef]:
+        payload = await self._get_json(_SUBMISSIONS_URL.format(cik=cik.zfill(10)))
+        recent = payload.get("filings", {}).get("recent", {})
+        refs: list[FilingRef] = []
+        for i, form in enumerate(recent.get("form", [])):  # EDGAR lists newest first
+            if form not in forms:
+                continue
+            accession = recent["accessionNumber"][i]
+            document = recent["primaryDocument"][i]
+            refs.append(
+                FilingRef(
+                    cik=cik.zfill(10),
+                    accession_number=accession,
+                    form_type=form,
+                    filing_date=date.fromisoformat(recent["filingDate"][i]),
+                    primary_document=document,
+                    source_url=_ARCHIVE_URL.format(
+                        cik_int=int(cik),
+                        accession_nodash=accession.replace("-", ""),
+                        document=document,
+                    ),
+                )
+            )
+            if len(refs) == limit:
+                break
+        return refs
+
     async def download_document(self, ref: FilingRef) -> str:
         return (await self._get(ref.source_url)).text
 
@@ -112,16 +144,24 @@ class EdgarSecClient(SecFilingClient):
             )
         headers = {"User-Agent": f"stock-scout learning project ({self._contact_email})"}
 
-        await self._throttle()
-        try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout, headers=headers, transport=self._transport
-            ) as client:
-                response = await client.get(url)
-                response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise UpstreamProviderError(f"SEC request failed for {url}: {exc}") from exc
-        return response
+        for attempt in range(1, CONNECT_ATTEMPTS + 1):
+            await self._throttle()
+            try:
+                async with httpx.AsyncClient(
+                    timeout=self._timeout, headers=headers, transport=self._transport
+                ) as client:
+                    response = await client.get(url)
+                    response.raise_for_status()
+                return response
+            except httpx.ConnectError as exc:
+                # The connection never opened (a DNS lookup that failed for a moment, a refused
+                # socket): nothing reached SEC, so asking again is safe and usually works.
+                if attempt == CONNECT_ATTEMPTS:
+                    raise UpstreamProviderError(f"SEC request failed for {url}: {exc}") from exc
+                await asyncio.sleep(CONNECT_RETRY_SECONDS * attempt)
+            except httpx.HTTPError as exc:
+                raise UpstreamProviderError(f"SEC request failed for {url}: {exc}") from exc
+        raise AssertionError("unreachable")  # the loop returns or raises
 
     async def _throttle(self) -> None:
         """Space requests at least `_min_interval` apart. The lock makes

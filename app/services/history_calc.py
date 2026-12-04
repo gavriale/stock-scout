@@ -47,9 +47,11 @@ class Column:
     shares_diluted: float | None = None  # weighted average: a second, labelled share row
     equity: float | None = None
     cash: float | None = None  # cash and equivalents plus short-term investments
-    debt: float | None = None  # current plus long-term debt
+    # The debt used: the company's own total when it reports one, else current plus long-term.
+    debt: float | None = None
     debt_noncurrent: float | None = None  # the long-term part alone (Graham's test)
-    debt_reported: float | None = None  # the company's own total, for the cross-check only
+    debt_reported: float | None = None  # the company's own total debt, when it reports one
+    debt_from_parts: float | None = None  # current plus long-term debt (cross-check)
     shares: float | None = None  # the count used per share: balance sheet; cover page for TTM
     shares_balance_sheet: float | None = None
 
@@ -125,6 +127,8 @@ def _column(label: str, get: Callable[[str], float | None]) -> Column:
     cash, sti = get("cash"), get("short_term_investments")
     current, noncurrent = get("debt_current"), get("debt_noncurrent")
     debt_parts = [d for d in (current, noncurrent) if d is not None]
+    reported = get("debt_total_reported")
+    from_parts = sum(debt_parts) if debt_parts else None
     return Column(
         label=label,
         revenue=get("revenue"),
@@ -145,9 +149,12 @@ def _column(label: str, get: Callable[[str], float | None]) -> Column:
         shares_diluted=get("shares_diluted"),
         equity=get("equity"),
         cash=None if cash is None else cash + (sti or 0.0),
-        debt=sum(debt_parts) if debt_parts else None,
+        # A reported total wins: adding current and long-term debt can count a part twice (one tag
+        # may already include the other). Only when there is no total are the parts added.
+        debt=reported if reported is not None else from_parts,
         debt_noncurrent=noncurrent,
-        debt_reported=get("debt_total_reported"),
+        debt_reported=reported,
+        debt_from_parts=from_parts,
         shares=get("shares_balance_sheet"),
         shares_balance_sheet=get("shares_balance_sheet"),
     )

@@ -62,8 +62,11 @@ def tsla_columns(split_adjusted: bool = True) -> list[Column]:
             d_and_a=sum(q["d_and_a"]),
             equity=DATA["latest_balance"]["equity"],
             cash=DATA["latest_balance"]["cash"],
+            # The reference report's net cash (35.029) is built on current + long-term debt, so
+            # this hand-made column keeps that as its debt; `_column` now prefers a reported total.
             debt=DATA["latest_balance"]["debt"],
             debt_reported=DATA["reported_total_debt_latest"],
+            debt_from_parts=DATA["latest_balance"]["debt"],  # current + long-term: the cross-check
             shares=DATA["cover_shares"],
             shares_balance_sheet=DATA["balance_sheet_shares_latest"],
         )
@@ -201,7 +204,8 @@ def test_anomaly_rules_find_what_the_report_found(tsla: HistoryAnalysis) -> None
     assert "3.541" in mismatch.detail and "3.953" in mismatch.detail
 
     assert found["debt_mismatch"].values["reported_total"] == pytest.approx(16.445)
-    assert found["debt_mismatch"].values["used"] == pytest.approx(10.418)
+    assert found["debt_mismatch"].values["from_parts"] == pytest.approx(10.418)
+    assert found["debt_mismatch"].values["used"] == pytest.approx(16.445)  # the total wins
 
     assert "shares_not_split_adjusted" not in found  # the fixture's counts are split-adjusted
 

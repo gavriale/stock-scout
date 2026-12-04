@@ -22,6 +22,7 @@ from app.services.history_anomalies import Anomaly, detect_anomalies
 from app.services.history_calc import Column, Growth, HistoryAnalysis, analyse, build_columns
 from app.services.history_facts import (
     HistoryFacts,
+    Point,
     adjust_shares_for_splits,
     extract_history,
 )
@@ -80,9 +81,18 @@ def prepare_history(
     config: ValuationHistoryConfig,
     splits: list[tuple[date, float]] | None = None,
     dividends: list[tuple[date, float]] | None = None,
+    cover_shares: Point | None = None,
 ) -> HistoryContext:
     facts = extract_history(payload, config)
     notes: list[str] = []
+    if facts.cover_shares is None and cover_shares is not None:
+        # SEC's company-facts data had no cover-page count (several share classes): this one was
+        # read from the filing's own cover page.
+        facts.cover_shares = cover_shares
+        notes.append(
+            f"The share count ({int(cover_shares.value):,}) was read from the cover page of the "
+            f"filing itself ({cover_shares.tag}), because SEC's company-facts data has none."
+        )
     if splits:
         changed = adjust_shares_for_splits(facts, splits)
         if changed:

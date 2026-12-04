@@ -55,6 +55,13 @@ class SecFilingClient(ABC):
         app/services/xbrl_facts.py, so it can be tested without a client.
         """
 
+    async def get_recent_filing_refs(
+        self, cik: str, forms: tuple[str, ...], limit: int = 2
+    ) -> list[FilingRef]:
+        """The newest filings of the given form types (for example 10-K and 10-Q), newest first.
+        Clients that cannot list filings (the offline fixture) keep this default: none."""
+        return []
+
     async def resolve_ticker(self, ticker: str) -> TickerRef | None:
         """The company SEC lists under this ticker, or None. Clients that cannot look tickers up
         (the offline fixture) keep this default, so an unknown ticker stays unknown."""

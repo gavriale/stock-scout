@@ -146,9 +146,10 @@ def _share_count_mismatch(columns: list[Column], t: HistoryThresholds) -> list[A
 def _debt_mismatch(columns: list[Column], t: HistoryThresholds) -> list[Anomaly]:
     """The company's own total-debt figure disagrees with current + long-term debt."""
     latest = columns[-1] if columns else None
-    if latest is None or latest.debt is None or latest.debt_reported is None or latest.debt == 0:
+    parts = None if latest is None else latest.debt_from_parts
+    if latest is None or parts is None or latest.debt_reported is None or parts == 0:
         return []
-    gap = abs(latest.debt_reported - latest.debt) / latest.debt
+    gap = abs(latest.debt_reported - parts) / parts
     if gap <= t.debt_mismatch_ratio:
         return []
     return [
@@ -157,16 +158,18 @@ def _debt_mismatch(columns: list[Column], t: HistoryThresholds) -> list[Anomaly]
             title="Debt",
             detail=(
                 f"The reported total debt is {_n(latest.debt_reported)}, but current plus "
-                f"long-term debt is {_n(latest.debt)}."
+                f"long-term debt is {_n(parts)}."
             ),
             handling=(
-                f"Current plus long-term debt ({_n(latest.debt)}) is used. The reported total "
+                f"The reported total ({_n(latest.debt_reported)}) is used: a total is preferred "
+                "to adding current and long-term debt, which can count a part twice. The total "
                 "may include leases or other obligations."
             ),
             values={
                 "period": latest.label,
                 "reported_total": latest.debt_reported,
-                "used": latest.debt,
+                "from_parts": parts,
+                "used": latest.debt_reported,
             },
         )
     ]

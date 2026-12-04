@@ -170,3 +170,36 @@ def test_a_ticker_is_resolved_through_secs_ticker_list_and_the_list_is_fetched_o
     assert nothing is None
     assert len(calls) == 1 and calls[0].endswith("/files/company_tickers.json")
     Client._tickers = None
+
+
+def test_a_connection_that_cannot_open_is_retried_then_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.clients.sec.edgar.CONNECT_RETRY_SECONDS", 0.0)
+    attempts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(1)
+        if len(attempts) < 3:  # a DNS lookup that fails twice, as seen in the container
+            raise httpx.ConnectError("[Errno -5] No address associated with hostname")
+        return httpx.Response(200, json=SUBMISSIONS)
+
+    client = make_client(httpx.MockTransport(handler))
+
+    ref = asyncio.run(client.get_latest_10k_ref("1065059"))
+
+    assert len(attempts) == 3 and ref.accession_number == "0001065059-26-000020"
+
+
+def test_a_connection_that_never_opens_ends_in_a_clear_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.clients.sec.edgar.CONNECT_RETRY_SECONDS", 0.0)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("No address associated with hostname")
+
+    client = make_client(httpx.MockTransport(handler))
+
+    with pytest.raises(UpstreamProviderError, match="SEC request failed"):
+        asyncio.run(client.get_latest_10k_ref("1065059"))

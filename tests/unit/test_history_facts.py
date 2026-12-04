@@ -5,6 +5,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+import pytest
+
 from app.services.config_loader import load_valuation_history_config
 from app.services.history_calc import TTM, build_columns
 from app.services.history_facts import extract_history
@@ -233,3 +235,67 @@ def test_dividends_and_buybacks_are_collected_when_reported() -> None:
     assert {c.label: c.dividends_paid for c in columns}["2025"] == 2.0
     assert not any(n.startswith("dividends_paid") for n in notes)
     assert any(n.startswith("buybacks") for n in notes)  # nobody reported it: noted, not hidden
+
+
+def test_a_company_whose_only_debt_is_convertible_notes_still_has_its_debt_and_net_cash() -> None:
+    """Planet Labs reports no long-term-debt tag, only ConvertibleNotesPayable (and its securities
+    as available-for-sale): without that tag its debt, and so its net cash, was missing."""
+    data = payload(
+        us_gaap__Revenues=[row("2025-12-31", 10, "2025-01-01")],  # gives the year its column
+        us_gaap__CashAndCashEquivalentsAtCarryingValue=[
+            row("2025-12-31", 0.4)
+        ],  # row() values are in billions
+        us_gaap__AvailableForSaleSecuritiesDebtSecuritiesCurrent=[row("2025-12-31", 0.45)],
+        us_gaap__ConvertibleNotesPayable=[row("2025-12-31", 0.448)],
+    )
+
+    facts = extract_history(data, CONFIG)
+    columns, _ = build_columns(facts)
+
+    column = next(c for c in columns if c.label == "2025")
+    assert column.debt == pytest.approx(0.448)  # in billions
+    assert column.cash == pytest.approx(0.850)  # cash and equivalents plus the securities
+
+
+def test_a_reported_total_debt_wins_over_adding_current_and_long_term_debt() -> None:
+    """Adding current and long-term debt can count a part twice (one tag may already include the
+    other), so a total the company reports is used when present; the parts are the fallback."""
+    both = payload(
+        us_gaap__Revenues=[row("2025-12-31", 10, "2025-01-01")],
+        us_gaap__DebtCurrent=[row("2025-12-31", 0.2)],
+        us_gaap__LongTermDebtNoncurrent=[row("2025-12-31", 0.5)],
+        us_gaap__DebtLongtermAndShorttermCombinedAmount=[row("2025-12-31", 0.6)],
+    )
+    parts_only = payload(
+        us_gaap__Revenues=[row("2025-12-31", 10, "2025-01-01")],
+        us_gaap__DebtCurrent=[row("2025-12-31", 0.2)],
+        us_gaap__LongTermDebtNoncurrent=[row("2025-12-31", 0.5)],
+    )
+
+    with_total = next(
+        c for c in build_columns(extract_history(both, CONFIG))[0] if c.label == "2025"
+    )
+    without = next(
+        c for c in build_columns(extract_history(parts_only, CONFIG))[0] if c.label == "2025"
+    )
+
+    assert with_total.debt == pytest.approx(0.6)  # not 0.7
+    assert with_total.debt_from_parts == pytest.approx(0.7)
+    assert without.debt == pytest.approx(0.7) and without.debt_reported is None
+
+
+def test_nvidias_current_securities_tag_counts_as_cash_so_net_cash_is_not_understated() -> None:
+    """NVIDIA's latest 10-Q tags its current marketable securities DebtSecuritiesCurrent (the older
+    MarketableSecuritiesCurrent stops a year earlier), so without it net cash was -10.9 billion
+    (cash 22.4 minus debt 33.4) instead of about +23 billion."""
+    data = payload(
+        us_gaap__Revenues=[row("2025-12-31", 10, "2025-01-01")],
+        us_gaap__CashAndCashEquivalentsAtCarryingValue=[row("2025-12-31", 22.443)],
+        us_gaap__DebtSecuritiesCurrent=[row("2025-12-31", 34.143)],
+        us_gaap__LongTermDebt=[row("2025-12-31", 33.366)],
+    )
+
+    column = next(c for c in build_columns(extract_history(data, CONFIG))[0] if c.label == "2025")
+
+    assert column.cash == pytest.approx(22.443 + 34.143)
+    assert column.cash - column.debt == pytest.approx(23.22, abs=0.01)  # type: ignore[operator]

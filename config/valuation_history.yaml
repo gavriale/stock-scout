@@ -160,6 +160,9 @@ metrics:
       - us-gaap:ShortTermInvestments
       - us-gaap:MarketableSecuritiesCurrent
       - us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent
+      # NVIDIA's latest 10-Q tags its current marketable securities this way (the older
+      # MarketableSecuritiesCurrent stops at the quarter ended 2025-10-26): last resort.
+      - us-gaap:DebtSecuritiesCurrent
   - name: debt_current
     label: Debt, current portion
     kind: instant
@@ -168,6 +171,7 @@ metrics:
     tags:
       - us-gaap:DebtCurrent
       - us-gaap:LongTermDebtCurrent
+      - us-gaap:ConvertibleNotesPayableCurrent
   - name: debt_noncurrent
     label: Debt, long-term portion
     kind: instant
@@ -180,8 +184,14 @@ metrics:
       # LongTermDebt may include the current part, which would then be counted twice (see
       # docs/DECISIONS.md).
       - us-gaap:LongTermDebt
+      # A company whose only debt is convertible notes (Planet Labs) reports no tag above, so its
+      # debt would be "missing" and net cash could not be computed. Last resorts, after every tag
+      # that means long-term debt in general.
+      - us-gaap:ConvertibleNotesPayableNoncurrent
+      - us-gaap:ConvertibleLongTermNotesPayable
+      - us-gaap:ConvertibleNotesPayable
   - name: debt_total_reported
-    label: Total debt as the company reports it (cross-check only)
+    label: Total debt as the company reports it (used when present, else current + long-term)
     kind: instant
     unit: USD
     optional: true
