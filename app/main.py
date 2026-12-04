@@ -7,7 +7,7 @@ from app.config import settings
 from app.core.error_handlers import app_error_handler
 from app.core.exceptions import AppError
 from app.core.logging import configure_logging
-from app.routers import agent, companies, health, themes
+from app.routers import agent, companies, health, themes, valuation_jobs, valuations
 
 configure_logging(settings.log_level)
 
@@ -30,6 +30,8 @@ def create_app(ui_dir: Path = UI_DIR) -> FastAPI:
     fastapi_app.include_router(themes.router)
     fastapi_app.include_router(companies.router)
     fastapi_app.include_router(agent.router)
+    fastapi_app.include_router(valuation_jobs.router)
+    fastapi_app.include_router(valuations.router)
     fastapi_app.add_exception_handler(AppError, app_error_handler)
     if ui_dir.is_dir():
         # The page is plain static files (index.html plus scripts), so it needs no API key to

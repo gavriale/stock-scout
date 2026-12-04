@@ -10,10 +10,10 @@ from app.clients.llm import LlmClient, get_llm_client
 from app.clients.market_data import MarketDataProvider, get_market_data_provider
 from app.clients.market_data.prices import PriceProvider, get_price_provider
 from app.clients.sec import SecFilingClient, get_sec_client
-from app.core.exceptions import CompanyNotFoundError
+from app.core.exceptions import CompanyNotFoundError, ValuationNotStoredError
 from app.core.security import require_api_key
 from app.db.session import get_db
-from app.repositories import company_repo, screen_repo
+from app.repositories import company_repo, screen_repo, valuation_repo
 from app.schemas.brief import BriefItemOut, BriefResponse, BriefSectionOut, CitationOut
 from app.schemas.filing import (
     ChunkOut,
@@ -26,7 +26,7 @@ from app.schemas.filing import (
 from app.schemas.history import HistoryResponse
 from app.schemas.profile import CompanyListItem, ProfileBuilt, ProfileStatus
 from app.schemas.screen import CompanyScoreResponse, CompanyThemeScoreOut
-from app.schemas.valuation import ReportOut, ValuationRequest
+from app.schemas.valuation import ReportOut, StoredValuationOut, ValuationRequest
 from app.services import (
     brief_service,
     filing_service,
@@ -219,6 +219,27 @@ async def get_valuation_history(
     return HistoryResponse.model_validate(asdict(report))
 
 
+@router.get("/{ticker}/valuation/latest")
+def get_stored_valuation(ticker: str, db: Session = Depends(get_db)) -> StoredValuationOut:
+    """The newest valuation built for this ticker (by the page, the API or the command line), read
+    from the database: no SEC call, no price call, no model call. It is a snapshot, so check
+    `as_of` and `stored_at`. 404 if none has been built yet."""
+    record = valuation_repo.latest(db, ticker)
+    if record is None:
+        raise ValuationNotStoredError(
+            f"No valuation has been built for {ticker.upper()} yet: "
+            f"POST /companies/{ticker.upper()}/valuation first."
+        )
+    return StoredValuationOut(
+        ticker=record.ticker,
+        stored_at=record.created_at,
+        as_of=record.as_of,
+        ai=record.ai,
+        customized=record.customized,
+        report=ReportOut.model_validate(record.report),
+    )
+
+
 @router.post("/{ticker}/valuation", response_model=ReportOut)
 async def build_valuation(
     ticker: str,
@@ -247,7 +268,8 @@ async def build_valuation(
     adjusts the assumptions (the same range checks apply) and writes the text; every number in
     its text is checked against the computed ones.
 
-    POST because the body carries the assumptions; nothing is stored.
+    POST because the body carries the assumptions. The finished report is stored as the ticker's
+    newest valuation (read it back with GET .../valuation/latest).
     """
     report = await valuation_service.build_valuation_report(
         db, sec_client, prices, ticker, request or ValuationRequest(), use_ai=ai

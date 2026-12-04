@@ -84,3 +84,15 @@ class ResearchIncompleteError(AppError):
     """The research loop ended without a valid submission (turn cap, search cap or bad output)."""
 
     status_code = 502
+
+
+class JobNotFoundError(AppError):
+    """A valuation job id nobody knows (jobs are kept in memory and lost on restart)."""
+
+    status_code = 404
+
+
+class ValuationNotStoredError(AppError):
+    """No valuation has been built and stored for this ticker yet."""
+
+    status_code = 404
