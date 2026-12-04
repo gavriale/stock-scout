@@ -6,7 +6,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"
+      # 5433 on your machine, 5432 inside Docker (containers still use db:5432). On Windows with
+      # WSL, 127.0.0.1:5432 can belong to another Postgres (wslrelay), which rejects this password.
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -18,6 +20,11 @@ services:
   api:
     build: .
     env_file: .env
+    # Docker's built-in resolver sometimes fails for a moment ("No address associated with
+    # hostname"); public resolvers do not. Delete these two lines to use your network's own DNS.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     depends_on:
       db:
         condition: service_healthy

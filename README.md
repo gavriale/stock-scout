@@ -37,7 +37,7 @@ class so it can be swapped for a fake in tests.
 ```mermaid
 flowchart LR
   user(["You (curl, /docs)"]) -->|"HTTP + X-API-Key"| routers
-  agent["Agent CLI<br/>LangGraph + Claude"] -->|"HTTP + X-API-Key<br/>5 tools"| routers
+  agent["Agent CLI<br/>LangGraph + Claude"] -->|"HTTP + X-API-Key<br/>6 tools"| routers
 
   subgraph service["FastAPI service"]
     routers["Routers<br/>themes, companies, health"] --> services["Services<br/>screening, tagging, filing parser,<br/>chunker, XBRL facts, brief"]
@@ -174,14 +174,14 @@ Interactive API docs are at <http://localhost:8000/docs>. With the defaults
 
 **Running `pytest` or `alembic` from your own machine** (not inside Docker): `.env`
 points at host `db`, which only exists inside the compose network. Compose also
-publishes Postgres on `localhost:5432`, so override the URL:
+publishes Postgres on `localhost:5433`, so override the URL:
 
 ```bash
 # bash
-DATABASE_URL=postgresql+psycopg://stockscout:changeme@localhost:5432/stockscout pytest
+DATABASE_URL=postgresql+psycopg://stockscout:changeme@localhost:5433/stockscout pytest
 
 # PowerShell
-$env:DATABASE_URL = "postgresql+psycopg://stockscout:changeme@localhost:5432/stockscout"
+$env:DATABASE_URL = "postgresql+psycopg://stockscout:changeme@localhost:5433/stockscout"
 pytest
 ```
 

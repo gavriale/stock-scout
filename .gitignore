@@ -22,3 +22,15 @@ docs/guide_checks/node_modules/
 
 # Generated valuation reports (python -m app.scripts.build_valuation_report)
 reports/
+
+# Personal interview preparation (not part of the project)
+NVIDIA_Interview_Prep_Guide.pdf
+STUDY_NOTES.md
+
+# Personal working files: the reference TSLA report and its model script, screenshots and sketches
+TSLA*Valuation Report.*
+TSLA-2026-11-29-model.py
+RAG-Project-Structure.png
+design-style.webp
+response_in_Ask_feature.png
+test.cs

@@ -36,10 +36,47 @@ If the user asks for a short version (for example "מקוצר"), drop the למה
 
 ## Report structure
 
-### Opening: the map
-A short flow line showing the chain and what each step hands to the next:
-data → history → assumptions → DCF → margin of safety → reverse DCF → inversion → moat → management → Graham → summary.
-Then one paragraph: what the company does and how it makes money.
+### The opening
+Verdict first, short sentences, no filler. The structure, exactly:
+
+```
+# {TICKER} — Valuation Report
+{date} · {author}                      (the date alone when no author is configured)
+
+**Bottom line:** Under my assumptions the value is about ${base} per share, against a price of
+${price} (close, {price_date}): a margin of safety of {mos}%, [a phrase comparing it with Graham's
+25–30% threshold]. The price implies [only] growth of {reverse_g}% a year. The main risk is [a few
+words]: in that scenario the value falls to ${bear}. This is not investment advice.
+
+**Disclosure:** (only for a ticker on the list of Anthropic's partners and competitors) I'm a model
+made by Anthropic. [One sentence on the relationship.] Take the judgment calls here with a grain of
+salt.
+
+## Opening
+**Step 0, quick screen: {Continue | Stop}.** Ceiling value under generous assumptions (A1 = ...,
+growth ...%, M = ...): $..., ...× the price.
+**What the company does:** [1–2 sentences, with one key number that shows where the money comes from]
+**What's special about this case:** [2–3 sentences: how it differs, and the one question the
+valuation hinges on, tied to a Graham/Buffett idea]
+**Unusual event:** [only if the research found a material recent event: date, what happened, the
+market's reaction; the line is left out otherwise]
+```
+Square brackets are written by the language model in the AI step; without it each has a plain default
+(the Graham phrase is computed from the margin of safety, the main risk is the bear case's name, and
+the company, special-case and event lines are left out unless a stored brief or the research supplies
+them). Code fills everything else. "Only" is used before the growth only when the implied growth is
+below the company's own 5-year history. There is no market-cap sentence, no "% of the market cap is a
+bet" sentence, no map line and no inline citations in the opening. The words "not the fair value"
+appear once in the whole report, in Step 3. Short mode keeps the whole opening.
+
+**Step 0, the quick screen** (pure code, computed before everything else):
+- A1_ceiling = max(3-year average FCF − SBC, TTM owner earnings)
+- g1 = min(max(10-year revenue CAGR, 5-year operating-income CAGR), 25%); g2 = (g1 + 3%) / 2
+- ceiling = DCF(A1_ceiling, g1, g2, r = 9%, M = 22) per share
+- **Continue** if the ceiling is above the price, else **Stop**: the report still runs, and the verdict
+  line says the screen failed. If a growth rate or the share count or net cash is missing, the line
+  says it was not computed and why.
+- Golden check (the NVDA fixture): A1_ceiling 147.00 → ceiling 450.13, 3.1× the price.
 
 ### Step 1: Data
 Source: the Alpha Vantage connector. Load in one ToolSearch call: INCOME_STATEMENT, CASH_FLOW, BALANCE_SHEET, GLOBAL_QUOTE, EARNINGS. Use return_full_data=true and save the results to files. If an endpoint is premium-only or rate-limited, fall back to WebSearch/WebFetch: investor-relations pages, 10-K filings on SEC EDGAR, or stockanalysis.com.
@@ -65,6 +102,47 @@ Build the assumption ledger. Defaults, each with its reason:
 - A4 r: 9% for large, stable companies; 10–12% for riskier ones. Explain the opportunity-cost idea.
 - A5 M (terminal FCF multiple): 12–20 depending on moat (narrow ~14, wide ~18–20).
 State plainly that this is the step where two analysts with the same data diverge.
+
+### The revenue-margin model (a company with no positive cash flow to project)
+The cash-flow model above (A1 = average owner earnings) has nothing to project for a company that
+has never produced positive free cash flow (Planet Labs). Instead of refusing, the report switches
+to a revenue-margin model, **automatically** when trailing-twelve-month FCF (OCF − CapEx) is ≤ 0, or
+when FCF was negative in 3 or more of the last 5 fiscal years. The report says which of the two
+rules fired and why the cash-flow model was not used (in Step 3 and in the notes). Everything
+downstream of the cash-flow projection is unchanged: PV, terminal value, net cash, value per share,
+margin of safety, sensitivity grids, scenarios, E[V], maximum buy price, decision rules and Graham.
+
+The ledger for this model:
+- A1 = TTM revenue (a fact).
+- A2 = revenue growth, years 1–5. Default: the 5-year revenue CAGR with a 25% haircut.
+- A3 = revenue growth, years 6–10. Default: (A2 + 3%) / 2.
+- A4 = r. Default 12% (an unprofitable company).
+- A5 = the terminal multiple, applied to year-10 FCF. Default 15.
+- A6 = the year-10 (FCF − SBC) margin. Default 15%. The margin moves in a straight line from today's
+  TTM (FCF − SBC) margin to A6 in year 10: margin_t = m_0 + (A6 − m_0) × t / 10.
+- A7 = net cash, with convertible notes counted as debt (a fact).
+- A8 = shares (a fact).
+
+Projection: Revenue_t = Revenue_(t−1) × (1 + g), FCF_t = Revenue_t × margin_t. Then, as always,
+PV_t = FCF_t / (1 + r)^t, TV = FCF_10 × A5, equity value = ΣPV + PV_TV + net cash, value per share =
+equity value / shares.
+
+- **Reverse DCF:** solve for the constant 10-year revenue growth that makes value = price at the A6
+  margin, and for the A6 margin that makes value = price at the base growth rates.
+- **Scenarios:** bear and bull change A2, A3 and A6. Defaults: bear = growth −10 points (A2 and A3)
+  and a 5% margin; bull = growth +10 points and a 25% margin. In the AI step the model sets them
+  from the research's risks, each with a reason.
+- **Sensitivity grids:** A6 × A2 (A3 halfway between A2 and 3%) and A5 × r.
+- **Always show** the price, the intrinsic value (base, bear, bull) and the margin of safety
+  (value − price) / value, even when it is negative (the price above the value).
+- **Golden check** (the reference Planet Labs report, fed in as overrides): A1 378.3M, A2 25%, A3 14%,
+  A4 12%, A5 15, A6 15% from a −10.3% start, net cash 366.8M → base 6.30 (with 359.6M shares), reverse-DCF
+  growth 28.2% and margin 28.3% at the reference price.
+
+### Debt
+The debt used in net cash is the total the company reports (`DebtLongtermAndShorttermCombinedAmount`,
+`DebtInstrumentCarryingAmount`) when it reports one; only when there is no such total are current and
+long-term debt added (adding them can count a part twice). Convertible notes count as debt.
 
 ### Step 4: DCF
 Discounting: explain the time value of money with one concrete line (what $100 in year 10 is worth today at r).

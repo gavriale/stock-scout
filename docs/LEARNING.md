@@ -50,7 +50,7 @@ concepts it introduces, and where it differs from Java/C#.
 - **Docker service-name vs. host networking**: inside `docker-compose.yml`,
   the api container reaches Postgres at hostname `db`; from your own
   machine (running `pytest`/`alembic` outside Docker) that name doesn't
-  resolve, so you talk to `localhost:5432` instead, the port Compose
+  resolve, so you talk to `localhost:5433` instead, the port Compose
   published. See the README's "Running outside Docker" section. The
   nearest analogue is switching between a `docker-compose` network alias
   and `application-local.yml`/profile-specific config in Spring.
