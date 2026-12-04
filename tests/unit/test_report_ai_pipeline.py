@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from tests.unit.golden_payload import DATA, golden_payload
 
+from app.clients.embeddings.fake import FakeEmbeddingProvider
 from app.clients.llm.agent_model import ModelTurn, Usage, text_turn
 from app.clients.llm.fake_agent import CannedAgentModel
 from app.clients.market_data.prices import MonthlyClose, PriceData, Quote
@@ -130,7 +131,15 @@ def build(
     history = history_report("TSLA", "Tesla", context, HISTORY, price)
     config = load_valuation_ai_config().model_copy(update={"research_cache_dir": str(tmp_path)})
     cost = CostTracker(config.pricing, budget)
-    ai = AiContext(model, cost, config, FixtureSecClient(), "0001065059", date(2026, 12, 3))
+    ai = AiContext(
+        model,
+        cost,
+        config,
+        FixtureSecClient(),
+        "0001065059",
+        FakeEmbeddingProvider(),
+        date(2026, 12, 3),
+    )
     report = asyncio.run(
         build_report_ai(
             "TSLA",

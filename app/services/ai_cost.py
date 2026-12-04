@@ -43,10 +43,12 @@ class CostTracker:
         pricing: AiPricing,
         abort_usd: float,
         report: Callable[[str], None] | None = None,
+        watch: Callable[["CostTracker"], None] | None = None,
     ) -> None:
         self._pricing = pricing
         self.abort_usd = abort_usd
         self._report = report
+        self._watch = watch  # called after every call with the tracker: the page's running cost
         self.stages: dict[str, StageCost] = {}
 
     @property
@@ -77,6 +79,8 @@ class CostTracker:
         logger.info(line)
         if self._report is not None:
             self._report(line)
+        if self._watch is not None:
+            self._watch(self)
         self.check()
         return cost
 

@@ -47,9 +47,9 @@ class CannedAgentModel(AgentModel):
         if not results:
             return tool_turn(
                 [
-                    ("t1", "get_filing_text", {"item": "1"}),
-                    ("t2", "get_filing_text", {"item": "1A"}),
-                    ("t3", "get_filing_text", {"item": "7"}),
+                    ("t1", "search_filing", {"query": "what the company sells", "item": "1"}),
+                    ("t2", "search_filing", {"query": "principal risks", "item": "1A"}),
+                    ("t3", "search_filing", {"query": "why revenue changed", "item": "7"}),
                     ("t4", "get_computed_results", {}),
                 ],
                 usage,
@@ -115,6 +115,14 @@ class CannedAgentModel(AgentModel):
             for id in data["block_ids"]
         }
         reply = {
+            "opening": {
+                "graham_phrase": "well short of Graham's threshold",
+                "main_risk": "a canned risk",
+                "what_company_does": "Canned: what the company does.",
+                "whats_special": "Canned: what is special about this case.",
+                "unusual_event": None,
+                "disclosure_relation": "Canned: the company's relationship to Anthropic.",
+            },
             "blocks": blocks,
             "history_paragraph": "Canned history paragraph.",
             "moat_narrative": "Canned moat narrative.",

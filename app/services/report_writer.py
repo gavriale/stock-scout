@@ -26,6 +26,7 @@ from app.services.config_models import (
     ValuationModelConfig,
 )
 from app.services.report_doc import Block, Report, Step
+from app.services.report_opening import compose_bottom_line, disclosure_text, main_risk_default
 from app.services.report_prompts import WRITER_FIX, WRITER_SYSTEM
 from app.services.report_validator import NumberChecker, collect_provided
 
@@ -33,6 +34,15 @@ logger = logging.getLogger(__name__)
 
 STAGE = "writer"
 BLOCK_FIELDS = ("what_we_do", "why", "what_it_means", "pitfall", "next")
+# The opening's model-written phrases (the rest of the opening is code).
+OPENING_FIELDS = (
+    "graham_phrase",
+    "main_risk",
+    "what_company_does",
+    "whats_special",
+    "unusual_event",
+    "disclosure_relation",
+)
 MIN_GLOSSARY_TERMS = 5
 
 
@@ -84,6 +94,12 @@ def writer_data(
         "company": f"{report.company_name} ({report.ticker})",
         "as_of": report.as_of.isoformat(),
         "bottom_line": report.opening.bottom_line,
+        # what the opening is composed from; the code puts your phrases into it
+        "opening_facts": {
+            "numbers": report.opening.numbers,
+            "step_0": report.opening.screen,
+            "disclosure_required": report.opening.disclosure is not None,
+        },
         "steps": [
             {
                 "id": s.id,
@@ -100,6 +116,7 @@ def writer_data(
             "business": research.get("business"),
             "risks": research.get("risks"),
             "moat": research.get("moat"),
+            "unusual_event": research.get("unusual_event"),
         },
         "glossary_terms_available": [t for t, _ in report.glossary],
         "block_ids": [b.id for s in report.steps for b in s.blocks],
@@ -142,6 +159,12 @@ def flatten_fields(raw: dict[str, Any]) -> dict[str, str]:
                     text = fields.get(name)
                     if isinstance(text, str) and text.strip():
                         out[f"blocks.{id}.{name}"] = text.strip()
+    opening = raw.get("opening")
+    if isinstance(opening, dict):
+        for name in OPENING_FIELDS:
+            text = opening.get(name)
+            if isinstance(text, str) and text.strip():
+                out[f"opening.{name}"] = text.strip()
     for name in (
         "history_paragraph",
         "moat_narrative",
@@ -191,7 +214,7 @@ def apply_fields(
     def text(key: str) -> str:
         return fields[key] + (_unverified_marker(unverified[key]) if key in unverified else "")
 
-    written = 0
+    written = _apply_opening(report, fields, unverified, model)
     blocks = {b.id: (s, b) for s in report.steps for b in s.blocks}
     for key in fields:
         if not key.startswith("blocks."):
@@ -261,6 +284,57 @@ def apply_fields(
     if len(terms) >= MIN_GLOSSARY_TERMS:
         report.glossary = terms
         written += len(terms)
+    return written
+
+
+def _apply_opening(
+    report: Report,
+    fields: dict[str, str],
+    unverified: dict[str, list[str]],
+    model: ValuationModelConfig,
+) -> int:
+    """Put the model's phrases into the opening and recompose the bottom line from them.
+
+    The bottom line and the disclosure are sentences built around numbers, so a phrase that carries
+    a number the data does not have is not used (the plain default stays) instead of being
+    published marked. The company lines are standalone text and are marked like any other field."""
+    op = report.opening
+    written = 0
+
+    def usable(name: str) -> str | None:
+        key = f"opening.{name}"
+        return fields[key] if key in fields and key not in unverified else None
+
+    def marked(name: str) -> str | None:
+        key = f"opening.{name}"
+        if key not in fields:
+            return None
+        return fields[key] + (_unverified_marker(unverified[key]) if key in unverified else "")
+
+    for name, attribute in (
+        ("what_company_does", "about"),
+        ("whats_special", "special"),
+        ("unusual_event", "unusual_event"),
+    ):
+        value = marked(name)
+        if value is not None:
+            setattr(op, attribute, value)
+            written += 1
+    graham, risk = usable("graham_phrase"), usable("main_risk")
+    if (graham or risk) and op.numbers:
+        op.bottom_line = compose_bottom_line(
+            report.company_name,
+            op.numbers,
+            model,
+            graham=graham,
+            main_risk=risk,
+            default_risk=main_risk_default(op.numbers),
+        )
+        written += (graham is not None) + (risk is not None)
+    relation = usable("disclosure_relation")
+    if relation and op.disclosure is not None:
+        op.disclosure = disclosure_text(report.ticker, report.company_name, model, relation)
+        written += 1
     return written
 
 

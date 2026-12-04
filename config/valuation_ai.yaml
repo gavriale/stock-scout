@@ -31,21 +31,14 @@ limits:
 
 web_search_tool_type: web_search_20260209 # dynamic filtering; code execution is not billed extra
 
-# Which 10-K Items are read, and how much of each goes to the model. Longer Items are trimmed to the
-# paragraphs that matter most: the opening of the Item, plus the paragraphs with the most
-# `keywords` hits. Paragraphs keep their order and a label such as [1A.12] the model cites.
+# The research agent does not read the 10-K whole: it asks the search_filing tool for the passages it
+# needs (vector search, fused with a keyword ranking), and only those enter its context. `items` are
+# the 10-K Items it may search; `default_k` / `max_k` bound how many passages one search returns.
+# Passages are the same 1,500-character chunks the brief uses (settings.chunk_max_chars).
 filing:
   items: ["1", "1A", "7"]
-  max_chars: { "1": 14000, "1A": 16000, "7": 18000 }
-  keep_first_paragraphs: 6 # the start of an Item says what it is about
-  keywords:
-    [
-      revenue, segment, customers, competition, competitors, margin, growth, capital expenditures,
-      cash flow, liquidity, regulation, regulatory, supply, demand, price, pricing, backlog,
-      autonomy, autonomous, robot, energy, storage, software, subscription, dilution, award,
-      stock-based compensation, restricted, debt, credit facility, guidance, expect, plan,
-      production, capacity, tariff, concentration, litigation, going concern,
-    ]
+  default_k: 4
+  max_k: 6
 
 # Research results are stored per ticker per day, so asking twice costs nothing the second time.
 research_cache_dir: reports/cache

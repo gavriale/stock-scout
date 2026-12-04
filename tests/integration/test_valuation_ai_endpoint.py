@@ -58,3 +58,23 @@ def test_ai_true_with_the_step_off_is_a_clear_503_and_the_default_stays_arithmet
     assert refused.status_code == 503 and "VALUATION_AI_PROVIDER" in refused.text
     assert plain.status_code == 200
     assert all(b["what_it_means"] is None for s in plain.json()["steps"] for b in s["blocks"])
+
+
+def test_the_ai_step_writes_the_openings_company_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "valuation_ai_provider", "fake")
+
+    response = client.post(
+        "/companies/LEU/valuation?ai=true", json={"price": 100}, headers=AUTH_HEADERS
+    )
+
+    opening = response.json()["opening"]
+    # this fixture's ledger is incomplete, so the bottom line has no value to put phrases around
+    # (the margin endpoint's AI test covers the phrases on a complete ledger)
+    assert "no DCF value is computed" in opening["bottom_line"]
+    assert opening["disclosure"] is None  # LEU is not on the disclosure list
+    assert opening["about"] == "Canned: what the company does."
+    assert opening["special"] == "Canned: what is special about this case."
+    assert opening["unusual_event"] is None  # the model had no event to report: the line is omitted
+    assert opening["screen"].startswith("**Step 0, quick screen:")

@@ -1,4 +1,4 @@
-"""The Claude step's parts, one by one, all on the fake model: cost, 10-K trimming, the Claude
+"""The Claude step's parts, one by one, all on the fake model: cost, 10-K passage search, the Claude
 client (over a mocked HTTP transport), the research loop and its caps, the assumption gate, the
 number check. No key, no network, no money."""
 
@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from app.clients.embeddings.fake import FakeEmbeddingProvider
 from app.clients.llm.agent_model import (
     FakeAgentModel,
     ModelTurn,
@@ -36,7 +37,14 @@ from app.services.config_loader import (
 )
 from app.services.config_models import AiValidatorConfig
 from app.services.report_ai_assumptions import validate_plan
-from app.services.report_filing import FilingItems, items_from_html, load_filing_items, trim_item
+from app.services.report_filing import (
+    FilingPassages,
+    MemoryStore,
+    Passage,
+    load_filing_passages,
+    passages_from_html,
+    query_terms,
+)
 from app.services.report_research import (
     Research,
     load_cached,
@@ -85,50 +93,79 @@ def test_the_tracker_reports_each_call_and_aborts_past_the_cap() -> None:
     assert tracker.summary_lines()[-1].startswith("Claude step total: $1.1000")
 
 
-# --- the 10-K text -----------------------------------------------------------------------------
+# --- the 10-K passages -------------------------------------------------------------------------
+
+EMBEDDER = FakeEmbeddingProvider()
 
 
-def _paragraphs(n: int, hit_every: int) -> str:
-    return "\n".join(
-        f"Paragraph {i} about {'robot autonomy revenue growth' if i % hit_every == 0 else 'misc'}."
-        for i in range(1, n + 1)
+def _item_html() -> str:
+    # three Items, a few paragraphs each; enough text that the Items are recognised as real
+    def item(heading: str, topic: str) -> str:
+        body = "".join(
+            f"<p>{topic} paragraph {i}. "
+            + "Filler words to make it long enough to count. " * 20
+            + "</p>"
+            for i in range(1, 4)
+        )
+        return f"<h2>{heading}</h2>{body}"
+
+    return (
+        "<html><body>"
+        + item("Item 1. Business", "The company builds robots")
+        + item("Item 1A. Risk Factors", "Tariffs could raise supplier prices")
+        + item(
+            "Item 7. Management's Discussion and Analysis", "Revenue increased because of volume"
+        )
+        + item("Item 8. Financial Statements", "Statements")
+        + "</body></html>"
     )
 
 
-def test_a_short_item_is_kept_whole_and_labelled() -> None:
-    text = trim_item("1A", "First.\nSecond.", 1000, ["x"], 1)
-    assert text == "[1A.1] First.\n[1A.2] Second."
+def test_a_10k_is_chunked_into_labelled_passages_for_the_searchable_items_only() -> None:
+    by_item, missing = passages_from_html(_item_html(), AI.filing)
+
+    assert set(by_item) <= set(AI.filing.items)
+    assert all(p.label.startswith(f"{p.item}.") for ps in by_item.values() for p in ps)
+    labels = [p.label for ps in by_item.values() for p in ps]
+    assert len(labels) == len(set(labels))  # a label points at exactly one passage
+    assert set(by_item) | set(missing) == set(AI.filing.items)
 
 
-def test_a_long_item_is_trimmed_to_the_cap_keeping_the_start_and_the_keyword_paragraphs() -> None:
-    text = trim_item("1", _paragraphs(200, 10), 700, ["robot", "autonomy"], 3)
-
-    assert len(text) <= 700 + 200  # the cap, plus the gap markers' lines
-    lines = text.splitlines()
-    assert lines[0].startswith("[1.1]") and lines[2].startswith("[1.3]")  # the opening is kept
-    assert any(line.startswith("[1.10]") for line in lines)  # a keyword paragraph is kept
-    assert not any(line.startswith("[1.11]") for line in lines)  # a boring one is not
-    numbers = [int(line[1 : line.index("]")].split(".")[1]) for line in lines if line != "[...]"]
-    assert numbers == sorted(numbers)  # original order
-    assert "[...]" in lines  # gaps are marked
+def test_html_with_no_items_reports_every_item_missing() -> None:
+    by_item, missing = passages_from_html(
+        "<html><body><p>No items here.</p></body></html>", AI.filing
+    )
+    assert by_item == {} and missing == AI.filing.items
 
 
-def test_labels_read_back_from_the_text() -> None:
-    filing = FilingItems(ref=None, items={"1A": "[1A.3] a\n[...]\n[1A.9] b"})
-    assert filing.labels() == {"1A.3", "1A.9"}
+def _passages() -> FilingPassages:
+    by_item, missing = passages_from_html(_item_html(), AI.filing)
+    return FilingPassages(MemoryStore(by_item, EMBEDDER), EMBEDDER, missing=missing)
 
 
-def test_the_fixture_10k_yields_trimmed_items() -> None:
-    client = FixtureSecClient()
-    items = run(load_filing_items(client, "0001065059", AI.filing))
-    assert items.ref is not None and items.items  # at least one Item has real content
-    assert all(text.startswith("[") for text in items.items.values())
-    assert set(items.items) | set(items.missing) == set(AI.filing.items)
+def test_search_returns_the_best_passages_and_only_they_become_citable() -> None:
+    filing = _passages()
+    assert filing.shown == set()
+
+    found = filing.search("tariffs supplier prices", "1A", 2)
+
+    assert len(found) == 2 and all(p.item == "1A" for p in found)
+    assert "Tariffs" in found[0].text  # the keyword ranking puts the matching passage first
+    assert filing.shown == {p.label for p in found}  # nothing else may be cited
 
 
-def test_items_from_html_reports_missing_items() -> None:
-    result = items_from_html("<html><body><p>No items here.</p></body></html>", AI.filing)
-    assert result.items == {} and result.missing == AI.filing.items
+def test_search_in_an_item_the_filing_lacks_returns_nothing() -> None:
+    assert _passages().search("anything", "9", 3) == []
+
+
+def test_query_terms_drop_filler_words() -> None:
+    assert query_terms("What are the principal risks of the company?") == ["principal", "risks"]
+
+
+def test_the_fixture_10k_is_downloaded_and_indexed() -> None:
+    filing = run(load_filing_passages(FixtureSecClient(), "0001065059", AI.filing, EMBEDDER))
+    assert filing.ref is not None and "in memory" in filing.origin
+    assert set(AI.filing.items) - set(filing.missing)  # at least one Item has real content
 
 
 # --- the client --------------------------------------------------------------------------------
@@ -224,10 +261,19 @@ def test_the_cache_marker_moves_to_the_newest_block_only() -> None:
 
 # --- the research loop -------------------------------------------------------------------------
 
-FILING = FilingItems(
-    ref=None,
-    items={"1": "[1.1] The company makes things.", "1A": "[1A.1] Risk.", "7": "[7.1] Results."},
-)
+
+def _loop_filing(shown: bool = True) -> FilingPassages:
+    """A tiny 10-K whose labels are known: 1.0, 1A.1 and 7.2. By default the model has already
+    been shown all of them (so a test about something else can cite freely)."""
+    by_item = {
+        "1": [Passage("1.0", "1", "The company makes things.")],
+        "1A": [Passage("1A.1", "1A", "Risk.")],
+        "7": [Passage("7.2", "7", "Results.")],
+    }
+    filing = FilingPassages(MemoryStore(by_item, EMBEDDER), EMBEDDER)
+    if shown:
+        filing.shown = {"1.0", "1A.1", "7.2"}
+    return filing
 
 
 def good_submission(anomalies: list[str] | None = None) -> dict[str, Any]:
@@ -243,7 +289,7 @@ def good_submission(anomalies: list[str] | None = None) -> dict[str, Any]:
         "business": {
             "what_it_does": "It makes things people buy.",
             "how_it_makes_money": "It sells them at a profit.",
-            "citations": ["1.1"],
+            "citations": ["1A.1"],
         },
         "risks": [risk, risk, risk],
         "moat": {
@@ -260,7 +306,10 @@ def good_submission(anomalies: list[str] | None = None) -> dict[str, Any]:
 
 
 def research_call(
-    model: FakeAgentModel, cost: CostTracker | None = None, anomalies: list[str] | None = None
+    model: FakeAgentModel,
+    cost: CostTracker | None = None,
+    anomalies: list[str] | None = None,
+    filing: FilingPassages | None = None,
 ) -> Research:
     return run(
         run_research(
@@ -269,7 +318,7 @@ def research_call(
             AI,
             "TST",
             "Test Co",
-            FILING,
+            filing or _loop_filing(),
             '{"anomalies": []}',
             anomalies or [],
             ["cost advantage"],
@@ -283,8 +332,8 @@ def test_the_loop_runs_the_tools_then_accepts_a_valid_submission() -> None:
         [
             tool_turn(
                 [
-                    ("a", "get_filing_text", {"item": "1A"}),
-                    ("b", "get_filing_text", {"item": "9"}),
+                    ("a", "search_filing", {"query": "risk", "item": "1A"}),
+                    ("b", "search_filing", {"query": "risk", "item": "9"}),
                     ("c", "get_computed_results", {}),
                 ]
             ),
@@ -307,6 +356,23 @@ def test_the_loop_runs_the_tools_then_accepts_a_valid_submission() -> None:
     assert system_block["cache_control"] == {"type": "ephemeral"}  # the system prompt is cached
     # the filing text rides in a message that carries the rolling cache marker
     assert model.requests[1]["messages"][-1]["content"][-1]["cache_control"]
+
+
+def test_a_label_the_search_never_returned_cannot_be_cited() -> None:
+    submission = good_submission()  # cites 1A.1, which exists but was never shown to the model
+    model = FakeAgentModel(
+        [
+            tool_turn([("a", "submit_research", submission)]),
+            tool_turn([("b", "search_filing", {"query": "risk", "item": "1A"})]),
+            tool_turn([("c", "submit_research", submission)]),
+        ]
+    )
+
+    research = research_call(model, filing=_loop_filing(shown=False))
+
+    refused = model.requests[1]["messages"][-1]["content"][0]
+    assert refused["is_error"] is True and "citation" in refused["content"]
+    assert research.turns == 3  # accepted only after the passage had been shown
 
 
 def test_a_bad_submission_is_sent_back_with_the_problems_and_can_be_fixed() -> None:
@@ -527,3 +593,45 @@ def test_an_empty_text_block_is_not_sent_back_to_the_api() -> None:
     research_call(model)
     assistant = model.requests[1]["messages"][1]["content"]
     assert [b["type"] for b in assistant] == ["tool_use"]
+
+
+# --- web search problems are recorded, not hidden ----------------------------------------------
+
+
+def _search_turn(result_content: Any) -> ModelTurn:
+    blocks: list[dict[str, Any]] = [
+        {"type": "server_tool_use", "id": "w1", "name": "web_search", "input": {"query": "q"}},
+        {"type": "web_search_tool_result", "tool_use_id": "w1", "content": result_content},
+        {"type": "tool_use", "id": "g", "name": "get_computed_results", "input": {}},
+    ]
+    return ModelTurn(blocks, "tool_use", Usage())
+
+
+def test_a_web_search_error_code_is_kept_on_the_research() -> None:
+    error = {"type": "web_search_tool_result_error", "error_code": "unavailable"}
+    model = FakeAgentModel(
+        [_search_turn(error), tool_turn([("s", "submit_research", good_submission())])]
+    )
+
+    research = research_call(model)
+
+    assert research.search_errors == ["unavailable"] and research.searches == 1
+
+
+def test_a_search_that_found_nothing_and_one_never_answered_are_both_recorded() -> None:
+    unanswered = ModelTurn(
+        [{"type": "server_tool_use", "id": "w2", "name": "web_search", "input": {}}],
+        "tool_use",
+        Usage(),
+    )
+    model = FakeAgentModel(
+        [
+            _search_turn([]),
+            unanswered,
+            tool_turn([("s", "submit_research", good_submission())]),
+        ]
+    )
+
+    research = research_call(model)
+
+    assert research.search_errors == ["empty", "no_result"]

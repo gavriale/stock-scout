@@ -17,6 +17,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from starlette.concurrency import run_in_threadpool
+
 from app.clients.llm.agent_model import (
     AgentModel,
     ModelTurn,
@@ -27,8 +29,9 @@ from app.core.exceptions import ResearchIncompleteError
 from app.services.ai_cost import CostTracker
 from app.services.config_models import ValuationAiConfig
 from app.services.history_anomalies import Anomaly
-from app.services.report_filing import FilingItems
+from app.services.report_filing import FilingPassages, format_passages
 from app.services.report_prompts import RESEARCH_SYSTEM
+from app.services.valuation_assumptions import units_for
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +52,9 @@ class Research:
     searches: int = 0
     turns: int = 0
     cached: bool = False
+    # Why web searches returned nothing: the API's error codes (such as "unavailable"), "empty"
+    # for a search that found nothing, "no_result" for one that never got an answer.
+    search_errors: list[str] = field(default_factory=list)
 
 
 # --- tools -------------------------------------------------------------------------------------
@@ -59,15 +65,29 @@ def _tool_definitions(
 ) -> list[dict[str, Any]]:
     tools: list[dict[str, Any]] = [
         {
-            "name": "get_filing_text",
+            "name": "search_filing",
             "description": (
-                "The latest 10-K's text for one Item, trimmed to its most relevant paragraphs. "
-                "Each paragraph starts with a label like [1A.12]; cite it."
+                "Search the company's latest 10-K for the passages that answer one question. "
+                "Returns up to k passages from one Item, each starting with a label like [1A.14]; "
+                "cite that label. Ask a specific question per call (what the company sells, a "
+                "named risk, why revenue or margin moved, capital spending, liquidity)."
             ),
             "input_schema": {
                 "type": "object",
-                "properties": {"item": {"type": "string", "enum": config.filing.items}},
-                "required": ["item"],
+                "properties": {
+                    "query": {"type": "string", "description": "A specific question or phrase."},
+                    "item": {
+                        "type": "string",
+                        "enum": config.filing.items,
+                        "description": "1 business, 1A risk factors, 7 MD&A.",
+                    },
+                    "k": {
+                        "type": "integer",
+                        "description": f"Passages to return (default {config.filing.default_k}, "
+                        f"at most {config.filing.max_k}).",
+                    },
+                },
+                "required": ["query", "item"],
             },
         },
         {
@@ -170,6 +190,22 @@ def _submit_tool(moat_sources: list[str], anomaly_ids: list[str]) -> dict[str, A
                     },
                     "required": ["rating", "rating_reason", "sources", "threats", "second_opinion"],
                 },
+                "unusual_event": {
+                    "description": "a material recent event, or null",
+                    "anyOf": [
+                        {"type": "null"},
+                        {
+                            "type": "object",
+                            "properties": {
+                                "date": text,
+                                "what_happened": text,
+                                "market_reaction": text,
+                                "citation": text,
+                            },
+                            "required": ["date", "what_happened", "market_reaction", "citation"],
+                        },
+                    ],
+                },
                 "anomalies": {
                     "type": "array",
                     "description": "one entry per anomaly id: " + ", ".join(anomaly_ids),
@@ -229,6 +265,7 @@ def computed_results_json(
         a.id: {"label": a.label, "value": a.value, "reason": a.reason}
         for a in valuation.ledger.items.values()
     }
+    units = units_for(valuation.model)
     reverse = valuation.reverse
     payload = {
         "price": valuation.price,
@@ -238,6 +275,13 @@ def computed_results_json(
         "growth": [
             {"label": g.label, "value_pct": g.value_pct, "reason": g.reason} for g in history.growth
         ],
+        # which model values this company, and what each assumption id means and is measured in
+        "valuation_model": valuation.model,
+        "why_this_model": valuation.model_reason,
+        "assumption_definitions": {
+            id: {"label": a.label, "unit": units.get(id)}
+            for id, a in valuation.ledger.items.items()
+        },
         "rule_default_assumptions": ledger,
         "base_value_per_share": valuation.base.value_per_share if valuation.base else None,
         "reverse_dcf_implied_growth": None
@@ -303,6 +347,10 @@ def validate_research(
             "moat.second_opinion needs a citation (a URL one of your searches returned)."
         )
 
+    event = data.get("unusual_event")
+    if event is not None and not cited(str(event.get("citation", ""))):
+        problems.append("unusual_event needs a citation (a URL one of your searches returned).")
+
     explained = {str(a.get("anomaly_id")) for a in data.get("anomalies") or []}
     for anomaly_id in anomaly_ids:
         if anomaly_id not in explained:
@@ -330,6 +378,44 @@ def _urls_in(content: list[dict[str, Any]]) -> list[str]:
     return found
 
 
+def _block_summary(content: list[dict[str, Any]]) -> list[str]:
+    """One short label per content block, for the log: what kinds of block a reply held, and for a
+    web-search result how many results (or which error code) it carried."""
+    labels: list[str] = []
+    for b in content:
+        kind = str(b.get("type"))
+        if kind == "web_search_tool_result":
+            c = b.get("content")
+            if isinstance(c, list):
+                kind += f"[{len(c)} results]"
+            elif isinstance(c, dict):
+                kind += f"[{c.get('error_code', c.get('type'))}]"
+        elif kind in ("server_tool_use", "tool_use"):
+            kind += f"[{b.get('name')}]"
+        labels.append(kind)
+    return labels
+
+
+def _search_problems(turn: ModelTurn) -> list[str]:
+    """What went wrong with the web searches in one reply, so a silent failure is visible."""
+    calls = [
+        b
+        for b in turn.content
+        if b.get("type") == "server_tool_use" and b.get("name") == "web_search"
+    ]
+    results = [b for b in turn.content if b.get("type") == "web_search_tool_result"]
+    problems: list[str] = []
+    for result in results:
+        content = result.get("content")
+        if isinstance(content, dict) and content.get("type") == "web_search_tool_result_error":
+            problems.append(str(content.get("error_code", "unknown_error")))
+        elif isinstance(content, list) and not content:
+            problems.append("empty")
+    if turn.stop_reason != "pause_turn" and len(calls) > len(results):
+        problems += ["no_result"] * (len(calls) - len(results))
+    return problems
+
+
 def _searches_in(turn: ModelTurn) -> int:
     from_blocks = sum(
         1
@@ -345,16 +431,17 @@ async def run_research(
     config: ValuationAiConfig,
     ticker: str,
     company_name: str,
-    filing: FilingItems,
+    filing: FilingPassages,
     computed_json: str,
     anomaly_ids: list[str],
     moat_sources: list[str],
     today: date | None = None,
 ) -> Research:
     limits = config.limits
-    labels = filing.labels()
+    labels = filing.shown  # grows as searches return passages: only shown labels are citable
     urls: set[str] = set()
     used_searches = 0
+    search_errors: list[str] = []
     submitted: dict[str, Any] | None = None
     system = text_system(RESEARCH_SYSTEM)
     messages: list[dict[str, Any]] = [
@@ -379,7 +466,14 @@ async def run_research(
             system, with_rolling_cache_marker(messages), tools, limits.research_max_tokens
         )
         cost.add(STAGE, reply.usage)
+        logger.info(
+            "research turn %d: stop=%s blocks=%s",
+            turns,
+            reply.stop_reason,
+            _block_summary(reply.content),
+        )
         used_searches += _searches_in(reply)
+        search_errors += _search_problems(reply)
         urls.update(_urls_in(reply.content))
         messages.append({"role": "assistant", "content": _sendable(reply.content)})
 
@@ -387,7 +481,9 @@ async def run_research(
             continue
         results: list[dict[str, Any]] = []
         for call in reply.tool_uses:
-            output, is_error = _run_tool(call, filing, computed_json, labels, urls, anomaly_ids)
+            output, is_error = await run_in_threadpool(
+                _run_tool, call, filing, computed_json, labels, urls, anomaly_ids, config
+            )
             if call["name"] == "submit_research" and not is_error:
                 submitted = call["input"]
             results.append(
@@ -414,7 +510,7 @@ async def run_research(
         raise ResearchIncompleteError(
             f"The research loop ended after {turns} turn(s) without a valid submission."
         )
-    return Research(submitted, sorted(urls), used_searches, turns)
+    return Research(submitted, sorted(urls), used_searches, turns, search_errors=search_errors)
 
 
 def _hint(turn: int, max_turns: int, searches_left: int, used: int, max_searches: int) -> str:
@@ -429,19 +525,25 @@ def _hint(turn: int, max_turns: int, searches_left: int, used: int, max_searches
 
 def _run_tool(
     call: dict[str, Any],
-    filing: FilingItems,
+    filing: FilingPassages,
     computed_json: str,
     labels: set[str],
     urls: set[str],
     anomaly_ids: list[str],
+    config: ValuationAiConfig,
 ) -> tuple[str, bool]:
     """Run one custom tool. Returns (output text, is_error). Server tools never come here."""
     name, args = call["name"], call.get("input") or {}
-    if name == "get_filing_text":
-        item = str(args.get("item", ""))
-        if item in filing.items:
-            return filing.items[item], False
-        return f"Item {item} is not available for this filing.", True
+    if name == "search_filing":
+        query, item = str(args.get("query", "")).strip(), str(args.get("item", ""))
+        if not query:
+            return "search_filing needs a query.", True
+        if item not in config.filing.items or not filing.has_item(item):
+            return f"Item {item} is not available for this filing.", True
+        asked = args.get("k")
+        k = asked if isinstance(asked, int) and asked > 0 else config.filing.default_k
+        found = filing.search(query, item, min(k, config.filing.max_k))
+        return (format_passages(found) if found else "No passage matched."), False
     if name == "get_computed_results":
         return computed_json, False
     if name == "submit_research":
