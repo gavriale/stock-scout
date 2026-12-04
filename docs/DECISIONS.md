@@ -479,3 +479,28 @@ The opening was rewritten to the owner's template (spec in `docs/SKILL.md`; code
 - **Open item (not changed):** NVIDIA's report without the AI step has an incomplete ledger: A2 needs the
   5-year FCF growth, which "cannot be computed (a value is missing or not positive)". The AI step fills it
   in as a model adjustment. Whether that is a data gap or a real feature of the series is not yet known.
+
+### Open defect: the research validator trusts the model's argument types (2026-12-04, GOOGL)
+
+Building GOOGL with the Claude step failed twice with "Something went wrong building the report" (jobs
+`813f4dfc...` at 12:43:37 and `9e984465...` at 12:44:24), then worked on the third attempt. Every HTTP call
+in the failed runs returned 200.
+
+- **Evidence:** both tracebacks end in `validate_research` (`app/services/report_research.py`), called when the
+  model submits its final answer: `moat.get("rating")` (line 338) and `business.get(key, "")` (line 318), each
+  with `AttributeError: 'str' object has no attribute 'get'`.
+- **Root cause:** the model sent a nested field (`moat`, then `business`) as a string instead of an object. The
+  API does not enforce the tool's schema on the model's input, and the validator assumes the declared types. The
+  loop's retry path handles a returned list of problems, not an exception, so the exception ended the job. It
+  looked random because the model's output is not deterministic; the third attempt sent well-typed objects.
+- **Contributing:** the user-facing message hides the cause; research is cached only after a valid submission, so
+  both failed runs threw away their research (about $0.11 + $0.08 = $0.19); the raw bad input was not logged
+  (what the string contained is unknown); offline tests cannot catch it, because the fake model always sends a
+  valid object.
+- **Fix options, not applied:** (A) type-check each field inside `validate_research` and return a problem, so
+  the error goes back to the model in the normal retry turns; (B) accept a string that parses as the expected
+  JSON object; (C) catch any exception in the submit step and return it as an error result; (D) strict tool
+  input on the provider side, if this model supports it together with server tools (not verified); (E) cache the
+  research as soon as it validates, or retry the stage once; (F) return a specific error on the job; (G) log the
+  raw input on failure and count failed jobs. Recommended first: A, C and G, then F. Tests to add: a fake model
+  that submits `moat`, `business` and `risks` with the wrong types, then a valid answer.
