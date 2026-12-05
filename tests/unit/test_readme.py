@@ -16,7 +16,6 @@ README = Path("README.md").read_text(encoding="utf-8")
 REPO_PREFIXES = ("app/", "docs/", "config/", "data/", "tests/", "alembic/", ".github/")
 REPO_FILES = {
     "README.md",
-    "kickoff_prompt.md",
     "requirements.txt",
     "docker-compose.yml",
     ".env.example",

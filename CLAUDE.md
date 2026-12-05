@@ -1,14 +1,14 @@
 # CLAUDE.md
 
-Context for working in this repo. Full brief: `kickoff_prompt.md` — read it
-first if you haven't.
+Context for working in this repo. The product, its architecture and its limits are in
+`README.md` — read it first if you haven't.
 
 ## Working style
 
 - Teaching codebase for a backend engineer (C#/.NET, Java/Spring) learning
   Python + agentic AI. Optimize for readable, conventional, line-by-line
   explainable code. Boring beats clever.
-- Build in vertical slices (see `kickoff_prompt.md`). Finish a slice, run
+- Build in vertical slices (one feature at a time). Finish a slice, run
   tests, commit, update `docs/LEARNING.md` and `docs/YOUR_TURN.md`, then
   **stop and wait** — don't start the next slice unprompted.
 - Where Python idioms differ from Java/C# (`Depends` DI, Pydantic

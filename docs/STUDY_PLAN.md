@@ -36,12 +36,12 @@ Before any detail, learn the three journeys through the system. Everything else 
 
 | Journey | Starts at | What happens | Ends at |
 |---|---|---|---|
-| Screen | `POST /themes/{slug}/screen` | fetch market data, score each company against `config/scoring.yaml`, store results | scores and active/rejected |
-| Brief | `POST /companies/{ticker}/profile` | screen check, download 10-K, fetch figures, retrieve passages, model writes cited claims, cache | a stored, cited brief |
-| Agent | `POST /agent/ask` | a model decides which of the above to call, reads results, answers | an answer plus its steps |
+| Valuation | `POST /valuation-jobs` | read SEC and the price, run the arithmetic, optionally the Claude step (research, assumptions, words), store the report, the 10-K and the figures | a stored valuation report |
+| Brief | `POST /companies/{ticker}/brief` | check a valuation exists, retrieve passages from the stored 10-K, the model (or extraction) writes cited claims, cache | a stored, cited brief |
+| Ask | `POST /agent/ask` | a model decides whether to read the valuation, the brief or both, and answers | an answer plus its steps |
 
 Do this:
-1. Read the README's three Mermaid diagrams, then `docs/guide.html`'s Overview tab.
+1. Read the README's Mermaid diagrams, then `docs/guide.html`'s Overview tab.
 2. For each journey, open the router, then the service it calls, then the repository, and write the
    call chain down: file and function names, in order. Do not go inside any function yet.
 3. Draw the whole system on one page from memory. Compare with the README diagrams.
@@ -68,8 +68,8 @@ search.
 - Ingest is already done for PL and LEU. In psql (`docker compose exec db psql -U stockscout`),
   look at PL's chunk 252: `select chunk_index, length(text), left(text, 300) from filing_chunk where chunk_index = 252;`
   Find the revenue sentence inside it. This is the chunk that retrieval missed.
-- Call the search endpoint (`GET /companies/PL/filings/search?q=...`) with five questions of your
-  own. Predict the top chunk before you look.
+- Write five questions of your own about PL's 10-K and predict which chunk answers each, then check
+  by querying `filing_chunk`. Predict the top chunk before you look.
 - In a Python shell, embed three sentences with the real model and compute their cosine
   similarities by hand. Make one pair a paraphrase and one pair unrelated.
 
@@ -91,17 +91,12 @@ as an example of how real systems fail.
 
 **Read, in order:**
 - `docs/RAG.md`, completely, including the Round 2 section on revenue drivers.
-- `app/services/retrieval_eval.py` (180): hit@k, MRR, the chance baseline, tune/holdout.
 - `app/services/keyword_rank.py` (67): BM25 and reciprocal rank fusion, in one short file.
-- `app/scripts/tune_retrieval.py`, `tune_section.py`, `tune_hybrid.py`: how experiments are run.
-- `data/eval/*.yaml`: how a question is labelled with the exact phrase that proves a right answer.
 - `config/brief.yaml`: how each section chooses vector search or keywords.
-- The guide's RAG chapter 8 (retrieval tuning) and its three Optimization records.
+- The guide's RAG chapter 8 (retrieval tuning) and its Optimization records (the tuning scripts it describes were removed).
 
 **Run (free):**
-- `python -m app.scripts.tune_hybrid` (needs the filings in `data/eval/real/`). Read the table
-  row by row and explain each cell. Find the two keyword misses (Walmart, Rocket Lab).
-- Run it again with `--chunk-size 3000`. Predict first which rows change.
+- Read the results tables in the guide's RAG chapter 8 row by row and explain each cell.
 
 **Break it:**
 - Edit the keyword list in `data/eval/real_revenue_section.yaml`: remove "revenue increased" and
@@ -134,7 +129,6 @@ paying twice.
 - `app/services/brief_service.py` (334): gather, write, validate, store, and `find_stored_brief`.
 - `app/services/brief_cache.py` (54) and `app/models/brief.py`: what goes into the cache key.
 - `app/clients/llm/claude.py` (70): a model call is just an HTTP POST. Read how.
-- `app/services/profile_service.py` (165): the "get a brief" workflow beside the agent.
 - `docs/AGENT.md` Failure handling section, as a preview of week 4.
 
 **Run (free):**
@@ -212,9 +206,8 @@ and give the agent's brief tool a confirm step.
 
 **Read and trace:**
 - `app/main.py`, `app/config.py`, `app/db/*`, `app/core/*`: wiring, settings, errors, auth.
-- The services you have not yet read: `screening_service.py`, `xbrl_facts.py`,
-  `financials_service.py`, `data_notice.py`, and the market data clients including
-  `app/clients/market_data/statements.py`.
+- The services you have not yet read: `xbrl_facts.py`,
+  `financials_service.py`, `data_notice.py`, and the price client `app/clients/market_data/prices.py`.
 - The testing strategy: pick one test from each layer (unit, integration, an agent test with a
   scripted model, a frontend test) and say what it protects and how it could still miss a bug.
   `tests/conftest.py` explains the test database.
