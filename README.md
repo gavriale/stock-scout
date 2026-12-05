@@ -551,6 +551,9 @@ How specific failures are handled:
   give different numbers); the Step 0 check for NVIDIA could only be verified as a formula.
 - The report template's "Verification" line (a verification appendix) is not built, and the opening
   carries no inline citations.
+- Jobs live in memory, but every job also leaves an audit row (`valuation_job`, `valuation_job_event`: stages,
+  cost, error and traceback; query it with SQL, see `app/services/job_audit.py`). Requests refused before a
+  job exists are not recorded.
 - The MCP server is read-only and has only been run through the Inspector and in-process tests, not
   yet through Claude Desktop (`docs/MCP.md`).
 

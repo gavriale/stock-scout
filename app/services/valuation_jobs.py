@@ -7,13 +7,20 @@ a report is cheap to ask for again, and nothing here needs to outlive the server
 
 Java/C# comparison: an in-memory `ConcurrentDictionary<Guid, Job>` plus a `Task`; no queue, no
 worker pool. The honest limit: with several API workers a job would be invisible to the others.
+
+What happens to a job is also told to **listeners** (`add_listener`): objects that are called when
+a job is created, enters a stage, or finishes. The audit trail (`job_audit.py`, the
+`valuation_job` table) is one. This file does not know what a listener does with the news: that is
+the extension point, so new behaviour (an audit, a metric, a notification) is a new listener, not
+an edit here.
 """
 
+import logging
 import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Protocol
 
 from app.services.ai_cost import CostTracker
 from app.services.report_doc import Report
@@ -26,6 +33,8 @@ STAGES: tuple[tuple[str, str], ...] = (
     ("writer", "Write the text and check every number"),
 )
 MAX_JOBS = 50  # the oldest finished jobs are dropped past this
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -75,6 +84,7 @@ class JobProgress:
 
     def stage(self, name: str) -> None:
         self._job.stage = name
+        notify("job_stage", self._job)
 
     def start_ai(self, budget_usd: float) -> None:
         self._job.budget_usd = budget_usd
@@ -83,6 +93,36 @@ class JobProgress:
         self._job.cost_usd = tracker.total_usd
         self._job.searches = tracker.total_usage.web_searches
         self._job.calls = {name: s.calls for name, s in tracker.stages.items()}
+
+
+class JobListener(Protocol):
+    """What a listener implements (a Protocol is Python's structural interface: any object with
+    these methods qualifies, no `implements` needed; compare Go, or TypeScript interfaces)."""
+
+    def job_created(self, job: Job) -> None: ...
+
+    def job_stage(self, job: Job) -> None: ...
+
+    def job_finished(self, job: Job, error: BaseException | None) -> None: ...
+
+
+_listeners: list[JobListener] = []
+
+
+def add_listener(listener: JobListener) -> None:
+    """Register a listener once (adding the same object again does nothing)."""
+    if listener not in _listeners:
+        _listeners.append(listener)
+
+
+def notify(event: str, *args: object) -> None:
+    """Tell every listener, in order. A listener that fails is logged and skipped: watching a job
+    must never break it, or the other listeners."""
+    for listener in list(_listeners):
+        try:
+            getattr(listener, event)(*args)
+        except Exception:
+            logger.exception("Job listener %r failed on %s", listener, event)
 
 
 _jobs: dict[str, Job] = {}
@@ -96,6 +136,7 @@ def create_job(ticker: str, mode: Literal["full", "short"], ai: bool) -> Job:
             del _jobs[old.id]
     job = Job(id=uuid.uuid4().hex, ticker=ticker.upper(), mode=mode, ai=ai)
     _jobs[job.id] = job
+    notify("job_created", job)
     return job
 
 

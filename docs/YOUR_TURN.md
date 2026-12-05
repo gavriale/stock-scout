@@ -407,7 +407,17 @@ verify it worked.
    How many files change, and why that few?
 3. **Compare the two versions.** Build LEU in full and short mode and diff them.
 
-## The Claude step of the valuation report
+## The job audit trail
+
+1. **Watch a job leave a trail.** Build a report in the page, then run
+   `SELECT at, kind, stage, cost_usd FROM valuation_job_event WHERE job_id = '<id from the URL>' ORDER BY at, id;`
+   in `psql`. Which stage took longest? Compare with the elapsed time the page showed.
+2. **Make one fail.** Set `VALUATION_AI_PROVIDER=off`, then build with AI: it is refused before a job exists.
+   Now stop the API during a build (`docker compose restart api`) and read the row after it starts again. What
+   status does it have, and why can the job not have written that itself?
+3. **Add a listener.** Write a second class with the three `JobListener` methods that only logs "job X cost
+   $Y" when a job finishes, register it next to `_AUDIT`, and run a job. How many existing files did you edit?
+   (Compare with how many it would take without the listener hook.)
 
 1. **Break a cap on purpose.** In `config/valuation_ai.yaml` set `max_turns: 2` and run
    `pytest tests/unit/test_report_ai_parts.py -k turn_cap`. Then set `abort_usd` to 0.001 and run the

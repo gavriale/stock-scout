@@ -8,6 +8,7 @@ from app.core.error_handlers import app_error_handler
 from app.core.exceptions import AppError
 from app.core.logging import configure_logging
 from app.routers import agent, companies, health, themes, valuation_jobs, valuations
+from app.services.job_audit import audit_lifespan
 
 configure_logging(settings.log_level)
 
@@ -25,7 +26,7 @@ def create_app(ui_dir: Path = UI_DIR) -> FastAPI:
     routers attached top-to-bottom) also makes it possible to build
     separate app instances in tests with different config/overrides.
     """
-    fastapi_app = FastAPI(title=settings.app_name)
+    fastapi_app = FastAPI(title=settings.app_name, lifespan=audit_lifespan)
     fastapi_app.include_router(health.router)
     fastapi_app.include_router(themes.router)
     fastapi_app.include_router(companies.router)

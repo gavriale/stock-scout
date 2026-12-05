@@ -919,6 +919,24 @@ structured data, so it is plain code with no model call.
 - **`format` and `mode` are query parameters** on one POST endpoint; FastAPI returns the Markdown as a
   plain `Response` and skips response validation for it.
 
+## The job audit trail (an observer on top of the job)
+
+- **The problem it solves.** An in-memory job disappears on restart, and a UI error message is gone once the
+  page is refreshed. A table that records each job answers "what happened?" with one SQL query.
+- **Observer pattern.** The job announces events (`created`, `stage`, `finished`) to registered listeners and
+  does not know what they do. The audit is one listener. In Java/Spring this is an `ApplicationListener`; in
+  .NET, an event handler or a domain-event subscriber.
+- **Open/closed principle.** Open for extension, closed for modification: the extension point is added once, and
+  the next behaviour is a new class. It cannot be literally zero edits: something must say "the job ended, and
+  here is why".
+- **`Protocol`** is Python's structural interface: any class with the right methods qualifies, with no
+  `implements`. That is why `JobAudit` does not inherit from anything.
+- **A listener must not break what it watches.** `notify` catches each listener's exception and logs it.
+- **`lifespan`** is FastAPI's startup/shutdown hook (like `IHostedService` in .NET or a Spring
+  `ApplicationRunner`). The audit registers there and closes the books on jobs a restart cut off.
+- **One clock.** Rows that are compared must be stamped by the same clock. The database's `now()` is the one
+  source here; mixing Python's clock with it lost a join in the first version.
+
 ## The Claude step of the valuation report
 
 - **Three jobs, three different shapes.** Research is an *agent loop* (the model chooses tools over

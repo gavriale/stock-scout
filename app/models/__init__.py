@@ -9,6 +9,7 @@ from app.models.fundamentals import FundamentalsSnapshot
 from app.models.screen import ScreenResult
 from app.models.tag import CompanyThemeTag
 from app.models.theme import Theme
+from app.models.valuation_job import ValuationJobEvent, ValuationJobRecord
 from app.models.valuation_record import ValuationRecord
 
 __all__ = [
@@ -21,5 +22,7 @@ __all__ = [
     "FundamentalsSnapshot",
     "ScreenResult",
     "Theme",
+    "ValuationJobEvent",
+    "ValuationJobRecord",
     "ValuationRecord",
 ]

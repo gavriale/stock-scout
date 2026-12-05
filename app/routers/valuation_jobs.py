@@ -31,7 +31,7 @@ from app.services import valuation_service
 from app.services.config_loader import load_valuation_ai_config
 from app.services.report_doc import report_from_dict
 from app.services.report_markdown import render_markdown, shorten
-from app.services.valuation_jobs import Job, JobProgress, create_job, get_job
+from app.services.valuation_jobs import Job, JobProgress, create_job, get_job, notify
 from app.services.valuation_service import is_customized
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,9 @@ async def _run(
     prices: PriceProvider,
 ) -> None:
     db = SessionLocal()
+    failure: BaseException | None = (
+        None  # what the listeners are told (the audit keeps the traceback)
+    )
     try:
         job.report = await valuation_service.build_valuation_report(
             db, sec_client, prices, body.ticker, body.request,
@@ -112,8 +115,10 @@ async def _run(
         )  # fmt: skip
         job.status = "done"
     except AppError as exc:
+        failure = exc
         job.status, job.error = "error", exc.message
-    except Exception:
+    except Exception as exc:
+        failure = exc
         logger.exception("Valuation job %s failed", job.id)
         job.status, job.error = (
             "error",
@@ -122,6 +127,7 @@ async def _run(
     finally:
         job.finished = time.monotonic()
         db.close()
+        notify("job_finished", job, failure)
 
 
 def _reusable(db: Session, body: JobRequest) -> ValuationRecord | None:
@@ -164,6 +170,7 @@ async def start_job(
             job.status, job.reused, job.stored_at = "done", True, stored.created_at
             job.stage = "writer" if body.ai else "data"
             job.finished = time.monotonic()
+            notify("job_finished", job, None)
             return _out(job)
     if body.ai and get_agent_model(load_valuation_ai_config()) is None:
         raise LlmNotConfiguredError(

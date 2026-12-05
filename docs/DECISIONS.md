@@ -396,6 +396,39 @@ study. Details in `docs/MCP.md`.
 - **`mcp>=2.3,<3`, with `sse-starlette==3.0.2` pinned** because installing `mcp` upgraded starlette and broke the
   pinned FastAPI (see `docs/MCP.md`).
 
+### An audit trail for valuation jobs (2026-12-05)
+
+Owner's problem: "I tried GOOGL twice, got a message in the UI, the third time it worked", with no way to see
+what had happened except asking Claude or reading the server log. Jobs live in memory and are lost on a restart.
+
+- **Two tables, written by a listener.** `valuation_job` (one row per job: ticker, mode, AI, reused, status,
+  last stage, start and end, cost, searches, model calls per stage, error type and message, the **full
+  traceback**, and the stored report it produced) and `valuation_job_event` (one row per thing that happened:
+  created, each stage, finished, interrupted, with the running cost). Query them with SQL (examples in the
+  docstring of `app/services/job_audit.py`). Nothing in the app reads them back.
+- **Add-on, not a rewrite (open/closed).** `valuation_jobs.py` gained one extension point: `add_listener` and
+  `notify` (a `JobListener` Protocol with `job_created`, `job_stage`, `job_finished`). The audit is a listener
+  (`JobAudit`) that registers at startup through FastAPI's `lifespan`. Edits to existing code: the hook in
+  `valuation_jobs.py` (about 40 lines), `_run` and the reused branch in the router (they now announce the end and
+  keep the exception), and `main.py` (`lifespan=audit_lifespan`). The next behaviour of this kind (a metric, a
+  notification) is another listener, not another edit. *Not zero change, and not possible to be:* something has
+  to tell the listener the job ended and why.
+- **A failing audit never breaks a job.** `notify` catches and logs a listener's exception and goes on to the next
+  listener. Tested: a listener whose write raises, and a job that still finishes and is recorded.
+- **Restarts.** At startup, rows still `running` are marked `interrupted` (with an event and the cost and stage they
+  had reached), because nothing is running them. This assumes one API process, as the project runs today.
+- **Times come from the database's clock** (`now()`), not Python's. The first version stamped `started_at` in
+  Python and compared it with `valuation_report.created_at` (the database's clock) to find the job's report: the
+  Docker database and the host differ by seconds, and the report was not found. Found by the test.
+- **`report_id`** is the newest stored report of the ticker saved since the job started (for a reused job, the one it
+  showed). It is a best match, not a foreign key written by the build itself, because that would have meant
+  changing the build.
+- **Not recorded:** requests refused before a job exists (wrong key, bad ticker, "the Claude step is off"); what
+  the caller customized (price, assumptions); jobs of other API processes. The page can show `done` a few
+  milliseconds before the audit row says so (the final write follows).
+- **Cost:** two small database writes per stage change, on the event loop (a few milliseconds each). The DB layer is
+  sync throughout, and a job has four stages at most.
+
 ### Planet Labs: two data bugs, and a limit that is not a bug (2026-12-04)
 
 Report: "At $12.19, the market cap of Planet Labs PBC cannot be computed (no share count)."
