@@ -172,6 +172,10 @@ metrics:
       - us-gaap:DebtCurrent
       - us-gaap:LongTermDebtCurrent
       - us-gaap:ConvertibleNotesPayableCurrent
+      # Oracle's 10-Q (quarter ended 2026-08-31) tags its short-term borrowings this way and no tag
+      # above, so its debt was missing and the ledger incomplete. Last resort, after every tag
+      # that means current debt in general.
+      - us-gaap:NotesPayableCurrent
   - name: debt_noncurrent
     label: Debt, long-term portion
     kind: instant
@@ -190,6 +194,8 @@ metrics:
       - us-gaap:ConvertibleNotesPayableNoncurrent
       - us-gaap:ConvertibleLongTermNotesPayable
       - us-gaap:ConvertibleNotesPayable
+      # Oracle's 10-Q (2026-08-31) reports its long-term borrowings only as this. Last resort.
+      - us-gaap:LongTermNotesAndLoans
   - name: debt_total_reported
     label: Total debt as the company reports it (used when present, else current + long-term)
     kind: instant

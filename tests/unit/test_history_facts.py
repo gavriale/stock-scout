@@ -257,6 +257,24 @@ def test_a_company_whose_only_debt_is_convertible_notes_still_has_its_debt_and_n
     assert column.cash == pytest.approx(0.850)  # cash and equivalents plus the securities
 
 
+def test_oracles_borrowings_tags_count_as_its_debt_so_its_net_cash_is_not_missing() -> None:
+    """Oracle's latest 10-Q reports short-term borrowings as NotesPayableCurrent and long-term ones
+    as LongTermNotesAndLoans, and no other debt tag: without them its debt, so its net cash and
+    the whole assumption ledger, was missing."""
+    data = payload(
+        us_gaap__Revenues=[row("2025-12-31", 10, "2025-01-01")],
+        us_gaap__CashAndCashEquivalentsAtCarryingValue=[row("2025-12-31", 36.4)],
+        us_gaap__NotesPayableCurrent=[row("2025-12-31", 7.6)],
+        us_gaap__LongTermNotesAndLoans=[row("2025-12-31", 117.7)],
+    )
+
+    columns, _ = build_columns(extract_history(data, CONFIG))
+
+    column = next(c for c in columns if c.label == "2025")
+    assert column.debt == pytest.approx(125.3)  # current plus long-term, in billions
+    assert column.cash == pytest.approx(36.4)
+
+
 def test_a_reported_total_debt_wins_over_adding_current_and_long_term_debt() -> None:
     """Adding current and long-term debt can count a part twice (one tag may already include the
     other), so a total the company reports is used when present; the parts are the fallback."""
