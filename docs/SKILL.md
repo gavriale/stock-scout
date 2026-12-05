@@ -1,6 +1,6 @@
 ---
 name: "stock-valuation-report"
-description: "Use when the user gives a stock ticker and asks for a valuation report or analysis: a step-by-step worked solution (history, DCF, reverse DCF, Munger inversion, moat, Graham) that teaches as it computes, in Hebrew."
+description: "Use when the user gives a stock ticker and asks for a valuation report or analysis: a step-by-step worked solution (history, DCF, reverse DCF, Munger inversion, moat, Graham) that teaches as it computes."
 ---
 
 # Stock valuation report: a worked solution
@@ -10,23 +10,23 @@ The user is learning value investing (Graham, Buffett, Munger) and wants to buil
 
 The report gives numbers, but its real product is understanding. Never present the output as "the fair value". Present it as "the value under these assumptions".
 
-Language: Hebrew. Keep tickers, formulas, symbols and standard terms (FCF, ROIC, CAGR, DCF) in English. Not investment advice: say so once, briefly. If the company is Anthropic, or a major partner or competitor of Anthropic, disclose that Claude is made by Anthropic.
+Language: English (an earlier version of this file asked for Hebrew; the app's reports, labels and UI are English). Keep tickers, formulas, symbols and standard terms (FCF, ROIC, CAGR, DCF) as written. Not investment advice: say so once, briefly. If the company is Anthropic, or a major partner or competitor of Anthropic, disclose that Claude is made by Anthropic.
 
 ## The format of every step
 Each numbered step uses this block, in this order:
 
-1. **מה עושים** (the operation): one sentence.
-2. **למה** (why): the investing idea behind the step, and where it comes from (Graham chapter, Buffett letter year, Munger). 2–3 sentences.
-3. **הנוסחה** (the formula): with every symbol defined.
-4. **הצבה** (substitution): the formula with the company's actual numbers plugged in, written out like a worked derivation. For multi-year calculations, show one year in full, then a table.
-5. **תוצאה** (result): the number, in bold.
-6. **מה זה אומר** (interpretation): what this value tells us about this company, and what a good, average or bad range looks like.
-7. **מלכודת** (pitfall), when relevant: how this step can mislead.
-8. **מעבר** (transition): one line on how this result feeds the next step.
+1. **What we do** (the operation): one sentence.
+2. **Why**: the investing idea behind the step, and where it comes from (Graham chapter, Buffett letter year, Munger). 2–3 sentences.
+3. **Formula**: with every symbol defined.
+4. **Substitution**: the formula with the company's actual numbers plugged in, written out like a worked derivation. For multi-year calculations, show one year in full, then a table.
+5. **Result**: the number, in bold.
+6. **What it means** (interpretation): what this value tells us about this company, and what a good, average or bad range looks like.
+7. **Pitfall**, when relevant: how this step can mislead.
+8. **Transition**: one line on how this result feeds the next step.
 
 Keep each block tight: the explanation is there to teach, not to pad. The whole report should read like two or three pages of a worked solution, plus tables.
 
-If the user asks for a short version (for example "מקוצר"), drop the למה and מלכודת parts and keep the derivations.
+If the user asks for a short version (for example "short version"), drop the Why and Pitfall parts and keep the derivations.
 
 ## Ground rules
 - Run all calculations in Python in the workspace. Never estimate a figure in prose. The numbers in the substitution lines must match the code output exactly.
@@ -180,8 +180,8 @@ Adequate size; strong financial condition; earnings positive in each of the last
 
 ### Step 11: Summary
 - One paragraph that walks the chain back: price vs. value range, what the market believes vs. history, the moat's support for the assumptions, and the decision rules.
-- **ההנחות שמזיזות את התוצאה:** the 3 assumptions with the largest effect on value, with the size of each effect.
-- **שאלות לתרגול:** 2–3 short questions that build intuition about this company. For example: "if gross margin dropped 5 points, which assumption changes, and by roughly how much?" Offer to check the user's answers.
+- **The assumptions that move the result:** the 3 assumptions with the largest effect on value, with the size of each effect.
+- **Practice questions:** 2–3 short questions that build intuition about this company. For example: "if gross margin dropped 5 points, which assumption changes, and by roughly how much?" Offer to check the user's answers.
 - Ask what the user believes about the key assumptions, and offer to rerun with their numbers.
 
 ### Appendix: glossary

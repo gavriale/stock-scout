@@ -1,7 +1,8 @@
 """Render the valuation report document as Markdown, in the format docs/SKILL.md prescribes.
 
 Each step reads: what we do, why, formula, substitution, result (bold), what it means, pitfall,
-next. "Short" mode drops the why and the pitfall and keeps the derivations (SKILL.md: "מקוצר").
+next. "Short" mode drops the why and the pitfall and keeps the derivations (SKILL.md: the
+"short version").
 Only the document types in report_doc.py are read, so every step renders the same way.
 """
 
