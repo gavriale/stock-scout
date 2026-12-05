@@ -76,7 +76,6 @@ const report: ValuationReport = {
   stages_built: ["1-2", "3-6", "7-11"],
 };
 
-const noCompanies = () => reply([]);
 
 beforeEach(() => {
   localStorage.clear();
@@ -122,7 +121,6 @@ const job = (over: Partial<ValuationJob>): ValuationJob => ({
 
 test("builds a report and shows each step with its result and tables", async () => {
   const fetchMock = routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=full": () => reply(report),
   });
   const user = userEvent.setup();
@@ -152,7 +150,6 @@ test("builds a report and shows each step with its result and tables", async () 
 
 test("step 2 shows its items as sub-headings, a single-block step does not", async () => {
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=full": () => reply(report),
   });
   const user = userEvent.setup();
@@ -171,7 +168,6 @@ test("the short version asks the server for it and shows no why text", async () 
     steps: report.steps.map((s) => ({ ...s, blocks: s.blocks.map((b) => ({ ...b, why: "" })) })),
   };
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=short": () => reply(short),
   });
   const user = userEvent.setup();
@@ -186,7 +182,6 @@ test("the short version asks the server for it and shows no why text", async () 
 
 test("price and overrides are sent in the request body", async () => {
   const fetchMock = routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=full": () => reply(report),
   });
   const user = userEvent.setup();
@@ -207,7 +202,7 @@ test("price and overrides are sent in the request body", async () => {
 });
 
 test("invalid overrides are reported without asking the server", async () => {
-  const fetchMock = routeFetch({ "GET /companies": noCompanies });
+  const fetchMock = routeFetch({});
   const user = userEvent.setup();
   render(<App />);
 
@@ -222,7 +217,6 @@ test("invalid overrides are reported without asking the server", async () => {
 
 test("a rejected assumption shows the server's own message", async () => {
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=full": () =>
       reply({ error: { type: "AssumptionRejectedError", message: "A2 = 0.4 is outside [-0.1, 0.15]: give a written reason." } }, 422),
   });
@@ -237,7 +231,6 @@ test("a rejected assumption shows the server's own message", async () => {
 test("a link to #/valuation/TSLA builds the report at once", async () => {
   window.location.hash = "#/valuation/TSLA";
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=full": () => reply(report),
   });
   render(<App />);
@@ -250,7 +243,6 @@ test("Download Markdown fetches the Markdown version and saves it", async () => 
   Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=full": () => reply(report),
     "POST /companies/TSLA/valuation?format=markdown&mode=full": () =>
       Promise.resolve(new Response("# TSLA — Valuation Report\n")),
@@ -266,7 +258,7 @@ test("Download Markdown fetches the Markdown version and saves it", async () => 
 });
 
 test("the sidebar links to the valuation page", async () => {
-  routeFetch({ "GET /companies": noCompanies });
+  routeFetch({});
   render(<App />);
 
   const link = screen.getByRole("link", { name: "Valuation" });
@@ -276,7 +268,6 @@ test("the sidebar links to the valuation page", async () => {
 
 test("the AI analysis is on by default and builds through a job that shows stage and cost", async () => {
   const fetchMock = routeFetch({
-    "GET /companies": noCompanies,
     "POST /valuation-jobs": () => reply(job({})),
     "GET /valuation-jobs/job1": () =>
       reply(
@@ -317,7 +308,6 @@ test("the AI analysis is on by default and builds through a job that shows stage
 
 test("a failed job shows its reason", async () => {
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /valuation-jobs": () =>
       reply(job({ status: "error", error: "The Claude step spent $2.01, over the $2.00 cap." })),
   });
@@ -332,7 +322,6 @@ test("a failed job shows its reason", async () => {
 
 test("with the Claude step switched off on the server, the page says so", async () => {
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /valuation-jobs": () =>
       reply({ error: { message: "The Claude step is off: set VALUATION_AI_PROVIDER." } }, 503),
   });
@@ -349,7 +338,6 @@ test("Download Markdown of a job's report reads the job, never a second model ru
   Object.assign(URL, { createObjectURL: vi.fn(() => "blob:r"), revokeObjectURL: vi.fn() });
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const fetchMock = routeFetch({
-    "GET /companies": noCompanies,
     "POST /valuation-jobs": () => reply(job({ status: "done", report })),
     "GET /valuation-jobs/job1/markdown": () => Promise.resolve(new Response("# TSLA\n")),
   });
@@ -369,13 +357,37 @@ test("Download Markdown of a job's report reads the job, never a second model ru
 test("a link to a ticker builds without the AI analysis, so it never spends money", async () => {
   window.location.hash = "#/valuation/TSLA";
   const fetchMock = routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=full": () => reply(report),
   });
   render(<App />);
 
   await screen.findByRole("heading", { name: "TSLA — Valuation Report" });
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/valuation-jobs"))).toBe(false);
+});
+
+test("the Rebuild switch builds a new report on the first click instead of showing the stored one", async () => {
+  const done = job({ status: "done", stage: "writer", report });
+  const bodies: Array<{ rebuild: boolean }> = [];
+  routeFetch({
+    "POST /valuation-jobs": (init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return reply(done);
+    },
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.type(screen.getByLabelText("Ticker"), "TSLA");
+  const rebuild = screen.getByRole("checkbox", { name: "Rebuild" });
+  expect(rebuild).not.toBeChecked();
+
+  await user.click(rebuild);
+  await user.click(screen.getByRole("button", { name: "Build report" }));
+  await screen.findByRole("heading", { name: "TSLA — Valuation Report" });
+
+  expect(bodies).toEqual([expect.objectContaining({ rebuild: true })]);
+
+  await user.click(screen.getByRole("checkbox", { name: "AI analysis" })); // without the AI there is nothing to force
+  expect(rebuild).toBeDisabled();
 });
 
 test("asking again shows the stored report at once, with no progress, and Rebuild builds anew", async () => {
@@ -392,7 +404,6 @@ test("asking again shows the stored report at once, with no progress, and Rebuil
   const fresh = job({ ...stored, reused: false, stored_at: null, cost_usd: 0.1, report });
   const bodies: unknown[] = [];
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /valuation-jobs": (init) => {
       const sent = JSON.parse(String(init?.body));
       bodies.push(sent);
@@ -423,7 +434,6 @@ test("asking again shows the stored report at once, with no progress, and Rebuil
 test("the ticker suggestions are the stored valuations only, and a built report joins them", async () => {
   let listed = [{ ticker: "PL", company_name: "Planet Labs PBC", stored_at: "2026-12-04T10:00:00Z", as_of: "2026-12-04", ai: false, customized: false }];
   routeFetch({
-    "GET /companies": () => reply([{ ticker: "ZZZ", name: "Seeded Only Inc", themes: [], brief_stored: false }]),
     "GET /valuations": () => reply(listed),
     "POST /companies/TSLA/valuation?mode=full": () => {
       listed = [
@@ -439,7 +449,7 @@ test("the ticker suggestions are the stored valuations only, and a built report 
   await waitFor(() => expect(container.querySelector("#valuation-tickers option")).not.toBeNull());
   const options = () =>
     Array.from(container.querySelectorAll("#valuation-tickers option")).map((o) => o.getAttribute("value"));
-  expect(options()).toEqual(["PL"]); // a seeded company with no stored valuation is not offered
+  expect(options()).toEqual(["PL"]); // only stored valuations are offered
 
   await build(user, "TSLA");
   await screen.findByRole("heading", { name: "TSLA — Valuation Report" });

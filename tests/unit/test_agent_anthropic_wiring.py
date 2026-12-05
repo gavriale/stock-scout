@@ -22,7 +22,13 @@ from langchain_anthropic import ChatAnthropic
 from app.agent.api_client import StockScoutApi
 from app.agent.runner import run_agent
 
-THEMES = {"items": [{"id": 1, "slug": "space", "name": "Space"}], "total": 1}
+STORED = {
+    "stored_at": "2026-12-04T10:00:00Z",
+    "as_of": "2026-12-04",
+    "ai": True,
+    "customized": False,
+    "report": {"ticker": "LEU", "steps": [], "notes": []},
+}
 
 
 def anthropic_reply(content: list[dict[str, Any]], stop_reason: str) -> dict[str, Any]:
@@ -72,12 +78,17 @@ def fake_anthropic() -> Iterator[FakeAnthropic]:
         [
             anthropic_reply(
                 [
-                    {"type": "text", "text": "I'll look up the themes."},
-                    {"type": "tool_use", "id": "toolu_1", "name": "list_themes", "input": {}},
+                    {"type": "text", "text": "I'll read the valuation."},
+                    {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "get_valuation",
+                        "input": {"ticker": "LEU"},
+                    },
                 ],
                 "tool_use",
             ),
-            anthropic_reply([{"type": "text", "text": "There is one theme: Space."}], "end_turn"),
+            anthropic_reply([{"type": "text", "text": "The valuation is stored."}], "end_turn"),
         ]
     )
     yield server
@@ -96,31 +107,21 @@ def test_the_real_chat_model_class_drives_the_agent_loop(fake_anthropic: FakeAnt
         base_url="http://test",
         api_key="k",
         max_retries=0,
-        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=THEMES)),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=STORED)),
     )
 
-    result = asyncio.run(run_agent("What themes exist?", model=model, api=api))
+    result = asyncio.run(run_agent("What is the valuation of LEU?", model=model, api=api))
 
     assert result.status == "ok"
-    assert result.answer == "There is one theme: Space."
-    assert [(c.name, c.ok) for c in result.tool_calls] == [("list_themes", True)]
+    assert result.answer == "The valuation is stored."
+    assert [(c.name, c.ok) for c in result.tool_calls] == [("get_valuation", True)]
     assert (result.input_tokens, result.output_tokens) == (240, 60)  # two model calls
 
     first, second = fake_anthropic.requests
-    # The model was offered our six tools, each with a JSON schema.
+    # The model was offered our two tools, each with a JSON schema.
     offered = {t["name"]: t for t in first["tools"]}
-    assert set(offered) == {
-        "list_themes",
-        "screen_theme",
-        "get_company_score",
-        "ingest_10k",
-        "generate_brief",
-        "get_valuation",
-    }
-    assert offered["screen_theme"]["input_schema"]["required"] == ["theme_slug"]
-    assert (
-        "slug" in offered["screen_theme"]["input_schema"]["properties"]["theme_slug"]["description"]
-    )
+    assert set(offered) == {"generate_brief", "get_valuation"}
+    assert offered["get_valuation"]["input_schema"]["required"] == ["ticker"]
     # Our system prompt reached the API.
     assert "Facts come only from tools" in json.dumps(first["system"])
     # The second request carried the tool's result back as a tool_result block.
@@ -128,4 +129,4 @@ def test_the_real_chat_model_class_drives_the_agent_loop(fake_anthropic: FakeAnt
     block = last_message["content"][0]
     assert block["type"] == "tool_result"
     assert block["tool_use_id"] == "toolu_1"
-    assert json.loads(block["content"])["data"]["themes"] == [{"slug": "space", "name": "Space"}]
+    assert json.loads(block["content"])["data"]["from"] == "stored"

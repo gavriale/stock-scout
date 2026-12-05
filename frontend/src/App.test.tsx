@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import { reply, routeFetch } from "./testing";
 
-const noCompanies = () => reply([]);
 
 beforeEach(() => {
   localStorage.clear();
@@ -16,7 +15,7 @@ afterEach(() => {
 });
 
 test("the app opens on the valuation form", () => {
-  routeFetch({ "GET /companies": noCompanies });
+  routeFetch({});
   render(<App />);
 
   expect(screen.getByRole("heading", { name: "Valuation" })).toBeInTheDocument();
@@ -24,7 +23,7 @@ test("the app opens on the valuation form", () => {
 });
 
 test("valuation, brief, ask and settings are the only pages in the sidebar", () => {
-  routeFetch({ "GET /companies": noCompanies });
+  routeFetch({});
   render(<App />);
 
   const nav = screen.getByRole("navigation", { name: "Main" });
@@ -34,7 +33,7 @@ test("valuation, brief, ask and settings are the only pages in the sidebar", () 
 
 test("an old link to a removed page falls back to the valuation form", () => {
   window.location.hash = "#/agent/PL";
-  routeFetch({ "GET /companies": noCompanies });
+  routeFetch({});
   render(<App />);
 
   expect(screen.getByRole("heading", { name: "Valuation" })).toBeInTheDocument();
@@ -42,7 +41,6 @@ test("an old link to a removed page falls back to the valuation form", () => {
 
 test("the search box in the top bar opens that ticker's report", async () => {
   routeFetch({
-    "GET /companies": noCompanies,
     "POST /companies/TSLA/valuation?mode=full": () => reply({ error: { message: "stop here" } }, 500),
   });
   const user = userEvent.setup();
@@ -56,7 +54,7 @@ test("the search box in the top bar opens that ticker's report", async () => {
 test("the key typed in Settings is remembered for next time", async () => {
   localStorage.clear();
   window.location.hash = "#/settings";
-  routeFetch({ "GET /companies": noCompanies });
+  routeFetch({});
   const user = userEvent.setup();
   const { unmount } = render(<App />);
   await user.type(screen.getByLabelText("API key"), "remember-me");

@@ -1,6 +1,6 @@
 """Ask the agent a question from the command line.
 
-    python -m app.agent "Which Nuclear Energy names pass the screen?"
+    python -m app.agent "What are NVDA's main risks, and does its valuation account for them?"
     python -m app.agent --max-steps 4 "Brief me on LEU"
 
 The API must be running (docker compose up) and .env must hold ANTHROPIC_API_KEY.

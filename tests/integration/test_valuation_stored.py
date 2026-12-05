@@ -5,6 +5,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
+from tests.integration.seed import seed_all
 from tests.integration.test_history_endpoint import RichFactsSecClient
 
 from app.clients.sec import get_sec_client
@@ -12,7 +13,6 @@ from app.config import settings
 from app.db.base import SessionLocal
 from app.main import app
 from app.models.valuation_record import ValuationRecord
-from app.scripts.seed_universe import seed_all
 
 client = TestClient(app)
 AUTH_HEADERS = {"X-API-Key": settings.api_key}

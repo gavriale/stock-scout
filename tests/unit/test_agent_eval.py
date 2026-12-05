@@ -26,10 +26,6 @@ def test_the_case_file_is_valid_and_uses_only_real_tool_names() -> None:
         yaml.safe_load(Path("data/eval/agent_questions.yaml").read_text(encoding="utf-8"))
     )
     tool_names = {
-        "list_themes",
-        "screen_theme",
-        "get_company_score",
-        "ingest_10k",
         "generate_brief",
         "get_valuation",
     }
@@ -41,36 +37,37 @@ def test_the_case_file_is_valid_and_uses_only_real_tool_names() -> None:
 
 
 def test_a_run_that_meets_every_expectation_passes() -> None:
-    c = case(expect_tools=["screen_theme"], max_tool_calls=3, answer_contains_any=["LEU"])
+    c = case(expect_tools=["get_valuation"], max_tool_calls=3, answer_contains_any=["LEU"])
 
-    assert check_case(c, result(["list_themes", "screen_theme"], "LEU passes.")) == []
+    assert check_case(c, result(["generate_brief", "get_valuation"], "LEU passes.")) == []
 
 
 def test_missing_and_forbidden_tools_are_reported() -> None:
-    c = case(expect_tools=["ingest_10k"], forbid_tools=["screen_theme"])
+    c = case(expect_tools=["generate_brief"], forbid_tools=["get_valuation"])
 
-    failures = check_case(c, result(["screen_theme"]))
+    failures = check_case(c, result(["get_valuation"]))
 
-    assert "expected tool 'ingest_10k' was not called" in failures
-    assert "forbidden tool 'screen_theme' was called" in failures
+    assert "expected tool 'generate_brief' was not called" in failures
+    assert "forbidden tool 'get_valuation' was called" in failures
 
 
 def test_order_allows_other_calls_in_between_but_not_the_wrong_order() -> None:
-    c = case(expect_order=["ingest_10k", "generate_brief"])
+    c = case(expect_order=["get_valuation", "generate_brief"])
 
-    assert check_case(c, result(["ingest_10k", "get_company_score", "generate_brief"])) == []
-    assert check_case(c, result(["generate_brief", "ingest_10k"]))  # reversed: fails
+    assert check_case(c, result(["get_valuation", "generate_brief"])) == []
+    assert check_case(c, result(["get_valuation", "get_valuation", "generate_brief"])) == []
+    assert check_case(c, result(["generate_brief", "get_valuation"]))  # reversed: fails
 
 
 def test_a_requested_but_never_executed_call_does_not_count_as_called() -> None:
-    run = result(["list_themes"])
-    run.tool_calls.append(ToolCall(name="screen_theme", args={}, ok=None))  # cut off by the limit
+    run = result(["generate_brief"])
+    run.tool_calls.append(ToolCall(name="get_valuation", args={}, ok=None))  # cut off by the limit
 
-    assert check_case(case(expect_tools=["screen_theme"]), run)
+    assert check_case(case(expect_tools=["get_valuation"]), run)
 
 
 def test_too_many_tool_calls_fail() -> None:
-    assert check_case(case(max_tool_calls=1), result(["list_themes", "screen_theme"]))
+    assert check_case(case(max_tool_calls=1), result(["generate_brief", "get_valuation"]))
 
 
 def test_answer_phrases_are_checked_case_insensitively() -> None:

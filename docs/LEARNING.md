@@ -937,6 +937,17 @@ structured data, so it is plain code with no model call.
 - **One clock.** Rows that are compared must be stamped by the same clock. The database's `now()` is the one
   source here; mixing Python's clock with it lost a join in the first version.
 
+## Deleting a product (2026-12-05)
+
+- **Delete by following references, not by guessing.** The order was: list every file that mentions the old
+  concept, delete the leaves (routers, models), let `mypy` and `ruff` show what still pointed at them, then fix
+  the tests. About a fifth of the tests were for features that no longer exist and went with them.
+- **A README guarded by a test** (`tests/unit/test_readme.py`) catches the docs that still describe deleted
+  endpoints: the failing test was the checklist.
+- **A migration that drops tables is one-way in practice.** The downgrade can recreate the tables, not the rows.
+- **One writer, many readers.** Only the valuation stores the 10-K; the brief and Ask only read. That removed
+  a whole class of "who ingests?" bugs and the gate that decided who could.
+
 ## Storing what you already downloaded
 
 - **Do not throw away work you paid for.** The research agent downloaded and embedded a 10-K (about 25 s)

@@ -6,7 +6,7 @@ from app.core.exceptions import AppError
 
 async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """Registered once in app/main.py via `add_exception_handler`. Every
-    AppError (ThemeNotFoundError, UnauthorizedError, UpstreamProviderError,
+    AppError (UnauthorizedError, UpstreamProviderError,
     ...) gets turned into the same structured shape, instead of each route
     building its own error response ad hoc.
 

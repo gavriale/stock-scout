@@ -15,21 +15,8 @@ class AppError(Exception):
         super().__init__(message)
 
 
-class ThemeNotFoundError(AppError):
-    status_code = 404
-
-
 class CompanyNotFoundError(AppError):
     status_code = 404
-
-
-class CompanyNotActiveError(AppError):
-    """The company exists but hasn't passed the screen (or was never
-    screened), so we don't spend SEC/embedding work on it. 409 Conflict:
-    the request is fine, the resource's current state doesn't allow it.
-    """
-
-    status_code = 409
 
 
 class ValuationRequiredError(AppError):
@@ -104,3 +91,10 @@ class ValuationNotStoredError(AppError):
     """No valuation has been built and stored for this ticker yet."""
 
     status_code = 404
+
+
+class DataIncompleteError(AppError):
+    """SEC's data (or the price) lacks a fact the valuation needs and no model can supply, so the
+    paid Claude step was not started. 422: the request is fine, the company's data is not."""
+
+    status_code = 422

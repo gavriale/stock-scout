@@ -30,7 +30,6 @@ afterEach(() => {
 
 test("the answer comes with the tools the agent called and their outcome", async () => {
   const fetchMock = routeFetch({
-    "GET /companies": () => reply([]),
     "POST /agent/ask": () => reply(result),
   });
   const user = userEvent.setup();
@@ -61,7 +60,6 @@ const stored = (ticker: string) => ({
 
 test("the suggested questions relate a stored company's 10-K to its valuation, and one fills the box", async () => {
   routeFetch({
-    "GET /companies": () => reply([]),
     "GET /valuations": () => reply([stored("NVDA"), stored("GOOGL")]),
     "POST /agent/ask": () => reply({ error: { message: "ANTHROPIC_API_KEY is not set." } }, 503),
   });
@@ -85,7 +83,7 @@ test("the suggested questions relate a stored company's 10-K to its valuation, a
 });
 
 test("with no stored valuation there are no suggestions, and the page says why", async () => {
-  routeFetch({ "GET /companies": () => reply([]), "GET /valuations": () => reply([]) });
+  routeFetch({ "GET /valuations": () => reply([]) });
   render(<App />);
 
   expect(await screen.findByText(/need a stored valuation/)).toBeInTheDocument();
@@ -98,7 +96,6 @@ test("the model's Markdown is shown as bold text and a list, not as raw asterisk
     answer: "**NVDA snapshot.** As of today.\n\n- **Bull case:** $173.59\n- **Bear case:** $40.87",
   };
   routeFetch({
-    "GET /companies": () => reply([]),
     "POST /agent/ask": () => reply(markdown),
   });
   const user = userEvent.setup();

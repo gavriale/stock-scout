@@ -99,6 +99,8 @@ export default function ValuationPage({ initialTicker }: { initialTicker?: strin
   const [price, setPrice] = useState("");
   const [overrides, setOverrides] = useState("");
   const [aiOn, setAiOn] = useState(true);
+  // Build again even if a recent stored report could be shown (it is spent money, so it is opt-in).
+  const [forceRebuild, setForceRebuild] = useState(false);
   const [view, setView] = useState<View>({ kind: "idle" });
   const key = apiKey.trim();
   const clean = ticker.trim().toUpperCase();
@@ -164,7 +166,7 @@ export default function ValuationPage({ initialTicker }: { initialTicker?: strin
     if (!canBuild) return;
     window.location.hash = links.valuationOf(clean);
     opened.current = clean;
-    void build(clean, aiOn);
+    void build(clean, aiOn, aiOn && forceRebuild);
   }
 
   async function save() {
@@ -226,6 +228,15 @@ export default function ValuationPage({ initialTicker }: { initialTicker?: strin
             onChange={(e) => setAiOn(e.target.checked)}
           />
           AI analysis
+        </label>
+        <label className="check" title="Ignore a stored report of the last 30 days and build a new one">
+          <input
+            type="checkbox"
+            checked={aiOn && forceRebuild}
+            disabled={!aiOn}
+            onChange={(e) => setForceRebuild(e.target.checked)}
+          />
+          Rebuild
         </label>
         <button type="submit" className="btn solid" disabled={!canBuild}>
           {busy ? "Building…" : "Build report"}

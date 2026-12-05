@@ -32,18 +32,8 @@ MAX_ITEMS_PER_SECTION = 14  # newest items come first; 6 hid real content, 10 hi
 # --- input schemas: these become the tool descriptions the model reads -------
 
 
-class NoInput(BaseModel):
-    pass
-
-
-class ThemeInput(BaseModel):
-    theme_slug: str = Field(
-        description="Theme slug exactly as returned by list_themes, e.g. 'nuclear-energy'."
-    )
-
-
 class TickerInput(BaseModel):
-    ticker: str = Field(description="US stock ticker symbol of a seeded company, e.g. 'LEU'.")
+    ticker: str = Field(description="US stock ticker symbol, e.g. 'NVDA'.")
 
 
 # --- result shaping (pure functions, unit-tested) ----------------------------
@@ -218,59 +208,6 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
 
         return decorator
 
-    @wrap("list_themes")
-    async def list_themes() -> dict[str, Any]:
-        body = await api.get_json("/themes?limit=100")
-        items = require(body, "items", list)
-        themes = [{"slug": t["slug"], "name": t["name"]} for t in items]
-        return ok_payload({"themes": themes}, None if themes else "No themes are seeded.")
-
-    @wrap("screen_theme", list_key="results")
-    async def screen_theme(theme_slug: str) -> dict[str, Any]:
-        # Not idempotent: a screen appends result rows, so a timeout is not retried.
-        body = await api.post_json(f"/themes/{theme_slug}/screen", idempotent=False)
-        results = require(body, "results", list)
-        ranked = sorted(results, key=lambda r: r.get("score", 0), reverse=True)
-        data = {"theme": body.get("theme"), "cutoff": body.get("cutoff"), "results": ranked}
-        return ok_payload(data, None if ranked else "The theme has no companies to screen.")
-
-    @wrap("get_company_score")
-    async def get_company_score(ticker: str) -> dict[str, Any]:
-        body = await api.get_json(f"/companies/{ticker}/score")
-        themes = require(body, "themes", list)
-        data = {"ticker": body.get("ticker"), "name": body.get("name"), "themes": themes}
-        note = None if themes else "Not screened yet. Run screen_theme for its theme first."
-        return ok_payload(data, note)
-
-    @wrap("ingest_10k")
-    async def ingest_10k(ticker: str) -> dict[str, Any]:
-        # Both calls are safe to repeat: a filing is stored once, and the financials call
-        # replaces the stored figures with the current ones.
-        filing = await api.post_json(f"/companies/{ticker}/filings/ingest", idempotent=True)
-        summary: dict[str, Any] = {
-            "ticker": filing.get("ticker"),
-            "accession_number": filing.get("accession_number"),
-            "filing_date": filing.get("filing_date"),
-            "already_stored": filing.get("already_ingested"),
-            "chunk_count": filing.get("chunk_count"),
-            "sections_found": filing.get("sections_found"),
-            "sections_missing": filing.get("sections_missing"),
-        }
-        try:
-            fin = await api.post_json(f"/companies/{ticker}/financials/ingest", idempotent=True)
-            summary["financials"] = {
-                "stored": len(require(fin, "facts", list)),
-                "metrics_missing": fin.get("metrics_missing", []),
-            }
-            return ok_payload(summary)
-        except ToolError as error:
-            # The filing text is stored and a brief is still possible; its
-            # numbers will be missing. Say so instead of failing the whole step.
-            summary["financials_error"] = {"kind": error.kind, "message": error.message}
-            return ok_payload(
-                summary, "10-K stored, but its financial figures could not be fetched."
-            )
-
     @wrap("generate_brief")
     async def generate_brief(ticker: str) -> dict[str, Any]:
         # Not retried after a timeout: with an LLM-written brief that would pay twice.
@@ -303,47 +240,6 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
 
     return [
         StructuredTool.from_function(
-            coroutine=list_themes,
-            name="list_themes",
-            description=(
-                "List the investment themes available, with their slugs. Call this first "
-                "when the user names a theme, to get its exact slug."
-            ),
-            args_schema=NoInput,
-        ),
-        StructuredTool.from_function(
-            coroutine=screen_theme,
-            name="screen_theme",
-            description=(
-                "Run the screen for one theme now. Scores every seeded company 0-100 from "
-                "its fundamentals and marks each 'active' (passed) or 'rejected', with "
-                "reasons. Slow, and it records a new run each time: call it once per "
-                "question, and prefer get_company_score when you only need one company."
-            ),
-            args_schema=ThemeInput,
-        ),
-        StructuredTool.from_function(
-            coroutine=get_company_score,
-            name="get_company_score",
-            description=(
-                "Get one company's latest stored screen result(s): score, active/rejected "
-                "status and reasons, per theme. Fast; does not run a screen. An empty "
-                "themes list means the company has not been screened."
-            ),
-            args_schema=TickerInput,
-        ),
-        StructuredTool.from_function(
-            coroutine=ingest_10k,
-            name="ingest_10k",
-            description=(
-                "Download, parse and store a company's latest 10-K and its financial "
-                "figures from SEC. Required before generate_brief. Only works for "
-                "companies that have a stored valuation (call get_valuation first). "
-                "Safe to call again: a stored filing is not downloaded twice."
-            ),
-            args_schema=TickerInput,
-        ),
-        StructuredTool.from_function(
             coroutine=get_valuation,
             name="get_valuation",
             description=(
@@ -363,8 +259,8 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
             description=(
                 "Build a cited research brief for a company from its stored 10-K: "
                 "business summary, revenue drivers, key risks, balance-sheet health, "
-                "changes vs. prior year. Needs a stored valuation and ingest_10k to have "
-                "run. Every statement carries its citation."
+                "changes vs. prior year. Needs a stored valuation whose build stored the 10-K "
+                "(a valuation with the Claude step). Every statement carries its citation."
             ),
             args_schema=TickerInput,
         ),

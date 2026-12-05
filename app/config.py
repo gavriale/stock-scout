@@ -19,14 +19,6 @@ class Settings(BaseSettings):
     # it as the X-API-Key header; see app/core/security.py.
     api_key: str = "dev-local-key"
 
-    # "fixture" (default) uses synthetic test data, no network calls, no key
-    # required -- the default for local dev per the free-tier scoping
-    # decision. "alpha_vantage" needs ALPHA_VANTAGE_API_KEY (free tier: about 6 companies a
-    # day); "yfinance" needs no key but is unofficial (see yahoo_finance.py).
-    market_data_provider: str = "fixture"
-    alpha_vantage_api_key: str | None = None
-    # Alpha Vantage's free key allows about one request a second; stay just over it.
-    alpha_vantage_min_interval_seconds: float = 1.2
     # What one brief costs in model tokens, shown before building one when none has been written
     # yet (measured on Planet Labs' first Claude brief). Later estimates average the stored ones.
     brief_estimate_input_tokens: int = 9500
@@ -36,11 +28,6 @@ class Settings(BaseSettings):
     # Share prices, splits and dividends for the valuation report: "fixture" (default, offline,
     # invented numbers) or "yfinance" (Yahoo Finance, unofficial).
     price_provider: str = "fixture"
-
-    # How long a stored fundamentals_snapshot is considered fresh before the
-    # screening service fetches a new one from the provider. Keeps us well
-    # under free-tier rate limits.
-    fundamentals_cache_ttl_hours: int = 24
 
     # "fixture" (default) serves a synthetic 10-K, no network. "edgar" calls
     # SEC EDGAR for real and REQUIRES sec_contact_email: SEC's fair-access
@@ -92,7 +79,6 @@ class Settings(BaseSettings):
     agent_tool_max_output_chars: int = 12000  # tool output handed to the model is capped
     agent_trace_dir: str | None = "logs/agent"  # one JSON-lines trace file per run; empty = off
 
-    scoring_config_path: str = "config/scoring.yaml"
     brief_config_path: str = "config/brief.yaml"
     financial_metrics_config_path: str = "config/financial_metrics.yaml"
     valuation_history_config_path: str = "config/valuation_history.yaml"
@@ -102,8 +88,6 @@ class Settings(BaseSettings):
     # report is pure arithmetic), "fake" (canned replies, offline) or "claude" (REQUIRES
     # ANTHROPIC_API_KEY and spends money: see config/valuation_ai.yaml for the caps).
     valuation_ai_provider: str = "off"
-    themes_config_dir: str = "data/themes"
-    universe_data_dir: str = "data/universe"
 
     # extra="ignore": .env also carries POSTGRES_* vars consumed directly by
     # the postgres container, not by this class. Without "ignore", pydantic-

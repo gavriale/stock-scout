@@ -38,22 +38,24 @@ def script(*items: object) -> None:
 
 
 def test_ask_runs_the_agent_and_returns_its_answer_and_steps() -> None:
-    script(tool_call("list_themes"), say("There are six themes."))
+    script(tool_call("generate_brief", ticker="NOPE"), say("There is no brief."))
 
     response = client.post(
-        "/agent/ask", json={"question": "What themes exist?"}, headers=AUTH_HEADERS
+        "/agent/ask", json={"question": "Brief me on NOPE"}, headers=AUTH_HEADERS
     )
 
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["answer"] == "There are six themes."
-    assert body["tool_calls"] == [{"name": "list_themes", "args": {}, "ok": True}]
+    assert body["answer"] == "There is no brief."
+    assert body["tool_calls"] == [
+        {"name": "generate_brief", "args": {"ticker": "NOPE"}, "ok": False}
+    ]
     assert body["model_calls"] == 2
     assert [(e["kind"], e["name"]) for e in body["trace"]] == [
         ("run", "start"),
         ("model", "reply"),
-        ("tool", "list_themes"),
+        ("tool", "generate_brief"),
         ("model", "reply"),
         ("run", "finish"),
     ]
@@ -61,7 +63,7 @@ def test_ask_runs_the_agent_and_returns_its_answer_and_steps() -> None:
 
 
 def test_a_run_stopped_by_the_step_limit_is_reported_in_the_body_not_as_an_http_error() -> None:
-    script(tool_call("list_themes"))  # the model never stops asking
+    script(tool_call("generate_brief", ticker="NOPE"))  # the model never stops asking
 
     response = client.post(
         "/agent/ask", json={"question": "Loop forever", "max_steps": 2}, headers=AUTH_HEADERS
@@ -72,7 +74,7 @@ def test_a_run_stopped_by_the_step_limit_is_reported_in_the_body_not_as_an_http_
 
 
 def test_ask_requires_an_api_key() -> None:
-    response = client.post("/agent/ask", json={"question": "What themes exist?"})
+    response = client.post("/agent/ask", json={"question": "Brief me on NOPE"})
 
     assert response.status_code == 401
 
@@ -98,7 +100,7 @@ def test_without_an_anthropic_key_it_says_so_with_a_503(monkeypatch: pytest.Monk
     monkeypatch.setattr(settings, "anthropic_api_key", None)  # use the real model builder
 
     response = client.post(
-        "/agent/ask", json={"question": "What themes exist?"}, headers=AUTH_HEADERS
+        "/agent/ask", json={"question": "Brief me on NOPE"}, headers=AUTH_HEADERS
     )
 
     assert response.status_code == 503

@@ -4,40 +4,13 @@ from pathlib import Path
 import yaml
 
 from app.config import settings
-from app.core.exceptions import ThemeNotFoundError
 from app.services.config_models import (
     BriefConfig,
     FinancialMetricsConfig,
-    ScoringConfig,
-    ThemeConfig,
     ValuationAiConfig,
     ValuationHistoryConfig,
     ValuationModelConfig,
 )
-
-
-@lru_cache
-def load_scoring_config() -> ScoringConfig:
-    """Cached after the first call -- the YAML is only re-read if the
-    process restarts, the same tradeoff as config loaded once at Spring
-    Boot startup. Edit config/scoring.yaml, restart the app, see the change.
-    """
-    path = Path(settings.scoring_config_path)
-    data = yaml.safe_load(path.read_text())
-    return ScoringConfig.model_validate(data)
-
-
-@lru_cache
-def load_theme_config(slug: str) -> ThemeConfig:
-    # URL slugs use hyphens (/themes/nuclear-energy/...); filenames use
-    # underscores (Python/module convention) -- this is the one place that
-    # translates between the two.
-    filename = slug.replace("-", "_") + ".yaml"
-    path = Path(settings.themes_config_dir) / filename
-    if not path.exists():
-        raise ThemeNotFoundError(f"No theme config file for '{slug}' (looked for {path})")
-    data = yaml.safe_load(path.read_text())
-    return ThemeConfig.model_validate(data)
 
 
 @lru_cache

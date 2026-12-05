@@ -620,3 +620,50 @@ in the failed runs returned 200.
   research as soon as it validates, or retry the stage once; (F) return a specific error on the job; (G) log the
   raw input on failure and count failed jobs. Recommended first: A, C and G, then F. Tests to add: a fake model
   that submits `moat`, `business` and `risks` with the wrong types, then a valid answer.
+
+### The product is three features; the theme screener and everything around it is removed (2026-12-05)
+
+Owner's decision: "Everything that is not supporting these 3 should be deleted from the code ... I want to
+focus on the minimal product, and minimal code that supports this product":
+**Valuation** (build a valuation), **Brief** (only for companies with a built valuation), **Ask** (questions
+about the stored 10-K, the stored valuation and the brief). Done on the branch `remove-legacy-screener`.
+
+- **Who writes the 10-K.** Only the valuation. Building it with the Claude step stores the 10-K with its chunks
+  and SEC's structured figures (`valuation_service._download_and_store`, `_store_figures`; the figures are
+  refreshed on every AI valuation so a new quarter is picked up). The brief and Ask **never download**: the
+  brief refuses (409) without a stored valuation and (404) without a stored 10-K, and says to build the
+  valuation with AI analysis. The Brief page's "fetch the 10-K and retry" button and the agent's `ingest_10k`
+  tool are gone. Consequence: a valuation built without the Claude step has no 10-K, so no brief for it.
+- **Removed.** The theme screener (`/themes`, scoring, tagging, the seed lists in `data/themes` and
+  `data/universe`, `config/scoring.yaml`, `seed_universe`), the market-data providers that fed it (Alpha Vantage,
+  Yahoo fundamentals, the fixture; only the price provider stays), `GET /companies`, `/score`, `/profile`,
+  `/filings/ingest`, `/filings/search`, `/financials` and `/financials/ingest`, the agent's four theme and ingest
+  tools (Ask has `get_valuation` and `generate_brief`), the company list in the web page, the retrieval-tuning
+  scripts and their evaluation data (`eval_retrieval`, `tune_*`, `fetch_filing_html`, `retrieval_eval`,
+  `data/eval/*` except the agent questions), and their tests (about 118 of the 598).
+- **Database.** Migration `0009` drops `screen_result`, `fundamentals_snapshot`, `company_theme_tag`, `theme` and
+  `company.is_active`. **Destructive**: those rows are deleted. The downgrade recreates the empty tables.
+- **Not done / open.** `docs/RAG.md`, `docs/STUDY_PLAN.md`, `docs/YOUR_TURN.md`, `docs/LEARNING.md`, `docs/SKILL.md`
+  (the theme-era parts), `docs/IDEAS.md`, `kickoff_prompt.md` and the older entries of this file and of
+  `docs/guide.html` still describe the removed features as history; only `README.md`, `CLAUDE.md`,
+  `docs/AGENT.md` and `docs/FRONTEND.md` were brought up to date, and the README is checked by a test. Ask
+  has no tool to search the 10-K freely (only the brief's five sections); a search tool would be a small
+  addition if the brief proves too narrow. The agent's live evaluation was not re-run.
+
+### Fail fast: no paid step when a fact is missing (2026-12-05)
+
+Found on Oracle: its debt was tagged `NotesPayableCurrent` and `LongTermNotesAndLoans` (added to
+`config/valuation_history.yaml`), net cash was missing, the ledger was incomplete, there was no DCF, and the
+Claude step still spent $0.22. Owner: a half-baked report paid for by many users would be a bad outcome.
+
+- **Rule.** `valuation_service._missing_facts`: before the Claude step starts (before any cost and before the
+  10-K download), the free arithmetic runs once. If a *fact* is missing, `DataIncompleteError` (422) ends the build
+  with a message that names it and says nothing was spent. Facts are the ledger rows the assumptions call never
+  adjusts: shares (A6) and net cash (A7) in the cash-flow model; revenue (A1), net cash (A7), shares (A8) and
+  today's margin in the revenue-margin model; plus the price. Judgment rows (growth, discount rate, multiple,
+  year-10 margin) do not stop it, because the model fills those (the NVIDIA capex gap is one).
+- **The free build is unchanged:** it returns the incomplete report, which shows what is missing at no cost.
+- **Not done:** the preflight is a check, not a repair: the tag list still grows company by company, and a gap now
+  shows as a refusal until the config is fixed. An offline sweep of well-known companies' tags to find gaps before
+  users do was not built. The job audit records the refusal like any failed job.
+

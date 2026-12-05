@@ -9,8 +9,9 @@ optional Claude step researches the company (it searches the 10-K and the web), 
 assumptions that code range-checks, and writes the explanation; code then checks every number in
 the words.
 
-Underneath sit the research tools the project grew from: 10-K ingestion into pgvector, a cited
-brief, and a tool-calling agent. Theme screening is still in the API but is no longer the focus.
+Two more features read what a valuation stores (the 10-K, split into passages with vectors, and SEC's
+figures): a **brief**, a cited summary of the 10-K that is offered only for a company that has a
+valuation, and **Ask**, an agent that answers questions from the stored valuation and the brief.
 
 > **Not investment advice.** This tool produces research leads from public filings and market
 > data. It does not recommend buying or selling anything, and its output can be wrong or
@@ -20,7 +21,7 @@ It is also a teaching project, built in vertical slices for a backend engineer l
 agentic AI. The brief is in `kickoff_prompt.md`; the guide to the code is in `docs/LEARNING.md`;
 every judgment call made while building is logged in `docs/DECISIONS.md`.
 
-**Status:** the valuation report (both models, the Claude step, background jobs, stored reports) and
+**Status:** the three features (valuation, brief, Ask) and the web page are built. The valuation report (both models, the Claude step, background jobs, stored reports) and
 the web page are built, and the Claude step has run live on four real companies. By default
 everything runs offline on synthetic data. What is not proven, and the open defects, are listed in
 [Known limitations](#known-limitations).
@@ -43,10 +44,10 @@ swapped for a fake in tests.
 flowchart LR
   browser(["Web page (React)<br/>served at /ui"]) -->|"HTTP + X-API-Key"| routers
   user(["You (curl, /docs)"]) -->|"HTTP + X-API-Key"| routers
-  agent["Q&A agent CLI<br/>LangGraph + Claude"] -->|"HTTP + X-API-Key<br/>6 tools"| routers
+  agent["Q&A agent CLI<br/>LangGraph + Claude"] -->|"HTTP + X-API-Key<br/>2 tools"| routers
 
   subgraph service["FastAPI service"]
-    routers["Routers<br/>valuation, valuation jobs, valuations,<br/>companies, themes, agent, health"] --> services["Services<br/>valuation model, report builder,<br/>research agent, jobs, retrieval,<br/>filing parser, brief"]
+    routers["Routers<br/>valuation, valuation jobs, valuations,<br/>companies, agent, health"] --> services["Services<br/>valuation model, report builder,<br/>research agent, jobs, retrieval,<br/>filing parser, brief"]
     services --> repos["Repositories"]
     services --> clients["Clients<br/>(swappable, fakes for tests)"]
   end
@@ -104,11 +105,6 @@ SEC-listed company can have one.
 
 ```mermaid
 erDiagram
-  company ||--o{ company_theme_tag : "tagged to"
-  theme ||--o{ company_theme_tag : "has"
-  company ||--o{ fundamentals_snapshot : "cached"
-  company ||--o{ screen_result : "scored"
-  theme ||--o{ screen_result : "in"
   company ||--o{ filing : "files"
   filing ||--o{ filing_chunk : "split into"
   filing ||--o{ financial_fact : "reports"
@@ -119,28 +115,6 @@ erDiagram
     string cik
     string ticker
     string name
-  }
-  theme {
-    int id
-    string slug
-    string name
-  }
-  company_theme_tag {
-    int company_id
-    int theme_id
-    string source
-    float confidence
-  }
-  fundamentals_snapshot {
-    int company_id
-    datetime fetched_at
-  }
-  screen_result {
-    int company_id
-    int theme_id
-    float score
-    string status
-    json reasons
   }
   filing {
     int id
@@ -188,14 +162,12 @@ erDiagram
 cp .env.example .env
 docker compose up --build
 docker compose exec api alembic upgrade head
-docker compose exec api python -m app.scripts.seed_universe
 
 curl http://localhost:8000/health
 ```
 
 Open the web page at <http://localhost:8000/ui/>, or the interactive API docs at
-<http://localhost:8000/docs>. With the defaults (`MARKET_DATA_PROVIDER=fixture`,
-`SEC_PROVIDER=fixture`, `PRICE_PROVIDER=fixture`, `EMBEDDING_PROVIDER=fake`,
+<http://localhost:8000/docs>. With the defaults (`SEC_PROVIDER=fixture`, `PRICE_PROVIDER=fixture`, `EMBEDDING_PROVIDER=fake`,
 `BRIEF_PROVIDER=extractive`, `VALUATION_AI_PROVIDER=off`) everything runs offline, with no keys and
 no cost, on synthetic data.
 
@@ -235,12 +207,14 @@ key in Settings once; it is kept in your browser.
   stages, the running cost against the cap, the searches and the model calls, live. Clear the box
   for the arithmetic-only report (a few seconds, no cost). Asking again for a company built in the
   last 30 days shows the stored report at once ("Showing the report stored on ... at ...", no cost), with a
-  **Rebuild with AI** button. A link such as `#/valuation/TSLA` builds without the AI, so following
+  **Rebuild with AI** button. The **Rebuild** switch next to AI analysis does the same on the first
+  click, ignoring the stored report. A link such as `#/valuation/TSLA` builds without the AI, so following
   a link never spends money. Optional price and assumption overrides go in a collapsed box; the
   report downloads as Markdown.
-- **Brief.** A cited summary of a company's latest 10-K, **only for a company that has a stored
-  valuation** (build it on the Valuation page first; the ticker list offers those companies). If the
-  10-K is not stored the page offers to fetch it.
+- **Brief.** A cited summary of a company's stored 10-K, **only for a company that has a stored
+  valuation** (build it on the Valuation page first; the ticker list offers those companies). The
+  brief never downloads anything: the 10-K is stored when the valuation is built with AI analysis,
+  and a company valued without it has none to read yet.
 - **Ask.** The tool-calling agent: it answers from the API, including the stored valuation
   (`get_valuation`) and a cited brief of the stored 10-K, and lists the tools it called. The suggested
   questions relate a valued company's 10-K to its valuation (they appear once a valuation exists). It
@@ -275,7 +249,8 @@ level; the report says which rule switched it. Everything after the projection i
 1. A **research agent**, a plain loop written for this project (not a framework), with hard limits
    in code: 12 model calls, 8 web searches, abort past $2.00. It reads the numbers code computed,
    **searches the 10-K** with hybrid retrieval (vector ranking fused with keyword ranking, through
-   pgvector: a 10-K that is not stored yet is downloaded and stored first), can search the web, and submits a
+   pgvector: a 10-K that is not stored yet is downloaded and stored first, together with SEC's
+   figures), can search the web, and submits a
    structured answer that code validates (known assumption ids, citations only to passages it was
    actually shown).
 2. An **assumptions** call: the model may adjust the rule defaults and set the bear and bull
@@ -304,18 +279,7 @@ Every endpoint except `/health` needs the header `X-API-Key` (default `dev-local
 | `GET /valuation-jobs/{job_id}/markdown` | The finished report as Markdown. |
 | `GET /valuations` | The companies with a stored valuation, the newest of each. |
 | `POST /agent/ask` | Ask the agent a question; it chooses and calls its tools and returns its answer and every step. Costs tokens on each call. |
-| `GET /themes` | The seeded themes (paginated). |
-| `POST /themes/{slug}/screen` | Score every company in a theme now and store the results. |
-| `GET /themes/{slug}/screen/latest` | The latest stored results, without re-running. |
-| `GET /companies` | Every seeded company with its themes and whether its brief is already stored. |
-| `GET /companies/{ticker}/profile` | Free. Is a valid brief stored? If so, it is returned; if not, the steps a build needs and the expected tokens. |
-| `POST /companies/{ticker}/profile` | Returns the brief, running whatever is missing first (screen, 10-K, figures, brief). A stored brief returns with no model call. |
-| `GET /companies/{ticker}/score` | One company's latest screen result in each theme. |
-| `POST /companies/{ticker}/filings/ingest` | Fetch, parse, chunk, embed and store the latest 10-K. Only for `active` companies. |
-| `GET /companies/{ticker}/filings/search?q=` | Semantic search over the stored 10-K. |
-| `POST /companies/{ticker}/financials/ingest` | Fetch SEC's structured (XBRL) figures: the annual ones from the stored 10-K, and those of the latest quarterly report filed after it. |
-| `GET /companies/{ticker}/financials` | The stored figures, each marked with the report it came from. |
-| `POST /companies/{ticker}/brief` | A five-section cited brief. An LLM-written one is stored and reused; `?refresh=true` rewrites it. |
+| `POST /companies/{ticker}/brief` | A five-section cited brief of the stored 10-K, only for a company with a stored valuation (else 409). An LLM-written one is stored and reused; `?refresh=true` rewrites it. |
 
 A valuation, three ways:
 
@@ -358,8 +322,7 @@ python -m app.agent "What does the stored NVDA valuation say, and how old is it?
 python -m app.agent.eval        # check the real model's behaviour on data/eval/agent_questions.yaml
 ```
 
-Its six tools (`list_themes`, `screen_theme`, `get_company_score`, `ingest_10k`, `generate_brief`,
-`get_valuation`) are thin wrappers over this API. Details, the failure handling and the testing
+Its two tools (`get_valuation`, `generate_brief`) are thin wrappers over this API. Details, the failure handling and the testing
 layers are in `docs/AGENT.md`.
 
 **Building a report from the command line** (it uses the same database and providers as the API):
@@ -367,14 +330,6 @@ layers are in `docs/AGENT.md`.
 ```bash
 python -m app.scripts.build_valuation_report TSLA --ai
 ```
-
-**Measuring retrieval** (no database or key needed):
-
-```bash
-python -m app.scripts.eval_retrieval --provider local --chunk-sizes 400 800 1500 3000
-```
-
-Results and what they mean are in `docs/RAG.md`.
 
 ## Configuration
 
@@ -392,7 +347,6 @@ changing it is a data change, not a code change.
 | `EMBEDDING_PROVIDER` | `fake` | `fake` (word hashes) or `local` (real `bge-small`, ~130MB download). |
 | `VALUATION_AI_PROVIDER` | `off` | The Claude step: `off`, `fake` (canned replies, free) or `claude` (needs `ANTHROPIC_API_KEY`; spends money within the caps in `config/valuation_ai.yaml`). |
 | `BRIEF_PROVIDER` | `extractive` | `extractive`, `fake` or `claude`. |
-| `MARKET_DATA_PROVIDER` | `fixture` | For theme screening only: `fixture`, `alpha_vantage` (needs `ALPHA_VANTAGE_API_KEY`) or `yfinance`. |
 | `CHUNK_MAX_CHARS` | `1500` | Target maximum characters per stored chunk. |
 | `ANTHROPIC_API_KEY`, `LLM_MODEL` | none, `claude-sonnet-5-5` | For `claude` briefs and the agent. The valuation step's model is in `config/valuation_ai.yaml`. |
 | `AGENT_*` | see `.env.example` | API URL, step limit, retry and timeout settings, trace folder. |
@@ -404,8 +358,6 @@ changing it is a data change, not a code change.
 | `config/valuation_ai.yaml` | The Claude step: model, prices, the caps (calls, searches, dollars), the research search limits. |
 | `config/brief.yaml` | Brief sections, their search queries, and the disclaimer text. |
 | `config/financial_metrics.yaml` | Which XBRL tags may carry each brief metric, and how quarterly periods are matched. |
-| `config/scoring.yaml` | The theme screen's five score components: weights, thresholds, the cutoff. |
-| `data/themes/*.yaml`, `data/universe/*_seed.csv` | Themes: keywords and the seeded companies. |
 
 ## Key decisions
 
@@ -453,9 +405,8 @@ changing it is a data change, not a code change.
 - **SEC fair access.** A descriptive User-Agent with a contact address (`SEC_CONTACT_EMAIL`), at
   most 5 requests/second (SEC's ceiling is 10), a retry when a connection cannot open, and every
   filing cached by accession number so it is never downloaded twice.
-- **Theme screening is a scoring model, not a pass/fail gate** (kept in the API). Many names in
-  these themes are unprofitable, so a hard P/E rule would reject almost everyone; five weighted
-  components (all in config) give a 0-100 score with a reason per component.
+- **Only the valuation stores the 10-K.** The brief and Ask read what building a valuation with AI
+  analysis stored; they never download. One place writes, two places read.
 - **The fixture providers are synthetic, not cached real data.** Illustrative numbers for
   development and tests.
 
@@ -464,7 +415,7 @@ changing it is a data change, not a code change.
 Failures are returned in one shape and never papered over with guessed data.
 
 ```json
-{"error": {"type": "FilingNotFoundError", "message": "No 10-K ingested for LEU yet -- POST /companies/LEU/filings/ingest first"}}
+{"error": {"type": "ValuationRequiredError", "message": "No valuation has been built for LEU yet: a brief is only available for a company that has one. Build its valuation first."}}
 ```
 
 Errors are `AppError` subclasses (`app/core/exceptions.py`) turned into that JSON by one global
@@ -474,8 +425,9 @@ handler (`app/core/error_handlers.py`). Messages say what to do next.
 |---|---|---|
 | 401 | `UnauthorizedError` | Missing or wrong `X-API-Key`. |
 | 402 | `BudgetExceededError` | The Claude step's running cost passed the cap, and the run was stopped. |
-| 404 | `ThemeNotFoundError`, `CompanyNotFoundError`, `FilingNotFoundError`, `JobNotFoundError`, `ValuationNotStoredError` | Unknown theme, ticker or job, no filing ingested yet, or no valuation built for the ticker yet. |
-| 409 | `CompanyNotActiveError` | The company did not pass the screen, so no deep dive. |
+| 404 | `CompanyNotFoundError`, `FilingNotFoundError`, `JobNotFoundError`, `ValuationNotStoredError` | Unknown ticker or job, no 10-K stored yet (build the valuation with AI analysis), or no valuation built for the ticker yet. |
+| 409 | `ValuationRequiredError` | A brief was asked for a company with no stored valuation. |
+| 422 | `DataIncompleteError` | A fact the model cannot supply (share count, net cash, revenue, price) is missing, so the AI step was not started and nothing was spent. The free build still returns the incomplete report. |
 | 409 | `EmbeddingModelMismatchError` | Stored vectors came from a different embedding model. |
 | 422 | `FilingParseError` | A filing was downloaded but no recognisable sections were found. |
 | 502 | `UpstreamProviderError` | SEC, the price provider or the LLM failed or returned something unusable. |
@@ -522,7 +474,7 @@ How specific failures are handled:
   paraphrased, so that gap cannot arise.
 - **Untrusted text reaches the model.** Filings and web pages are read by the research agent and the
   Q&A agent. The prompts say to treat them as data, but that is a mitigation, not a guarantee, and
-  two agent tools write to the database (`screen_theme`, `ingest_10k`).
+  one agent tool writes to the database (`get_valuation` stores the free valuation when none exists).
 - **Disclosure.** For companies that are major partners or competitors of Anthropic (a list in
   config), the report says so, because the model that helps write it is made by Anthropic.
 
@@ -540,7 +492,7 @@ How specific failures are handled:
   (with the date it was stored, and its price from that day) until someone rebuilds it, and reuse looks only at the newest stored row, so a later
   arithmetic-only build can hide a same-day AI report. Jobs live in memory in one process and are
   lost on a restart; the research cache lives inside the container.
-- **The research agent's search has no evaluation** (the brief's retrieval does) and no similarity
+- **The research agent's search has no evaluation** and no similarity
   cutoff, so a weak passage can come back. The first search of an unstored filing takes about 25
   seconds (loading the embedding model and embedding about 160 chunks on CPU).
 - **Web search is unreliable to diagnose:** the first live run's searches returned nothing and the
@@ -568,9 +520,8 @@ How specific failures are handled:
   Tests always use the synthetic providers, whatever `.env` says.
 - `yfinance` reads Yahoo Finance through an unofficial library: no key and no daily quota, but it
   can break or be blocked without notice, and Yahoo's terms limit it to personal use.
-- Theme screening works on a seeded list of 37 names, not the Russell 2000. Alpha Vantage's free tier
-  is 25 requests a day and each company costs 4, so about 6 companies a day; saved snapshots are
-  reused for `FUNDAMENTALS_CACHE_TTL_HOURS`.
+- A valuation without the AI analysis downloads no 10-K, so a brief and Ask's 10-K questions are
+  unavailable for it until it is rebuilt with AI analysis.
 - 10-K only: amendments (10-K/A) are skipped, only the latest 10-K per company is used for text, and
   a 10-Q's text is not read (the valuation uses its figures and, for a multi-class company, its
   cover page).
@@ -598,7 +549,7 @@ How specific failures are handled:
 - `/health` has no error handling, so an unreachable database returns a raw 500 (this is the subject
   of the Slice 0 exercises in `docs/YOUR_TURN.md`).
 - Logging is plain text, with no request correlation ids.
-- The agent can write (`screen_theme`, `ingest_10k`) with no approval step. Anyone holding the API
+- The agent's `get_valuation` can store a valuation with no approval step. Anyone holding the API
   key can call `POST /agent/ask` or start a report with the Claude step, which spend money, and the
   only limits are the step limit and the per-report dollar cap: no per-key rate limit or total
   spend cap.

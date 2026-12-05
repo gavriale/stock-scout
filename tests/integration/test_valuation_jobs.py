@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, update
+from tests.integration.seed import seed_all, store_filing
 from tests.integration.test_history_endpoint import RichFactsSecClient
 
 from app.clients.embeddings import get_embedding_provider
@@ -22,7 +23,6 @@ from app.models.company import Company
 from app.models.filing import Filing
 from app.models.valuation_record import ValuationRecord
 from app.repositories import company_repo, filing_repo
-from app.scripts.seed_universe import seed_all
 from app.services.config_loader import load_valuation_ai_config
 from app.services.report_filing import stored_filing_passages
 
@@ -80,6 +80,41 @@ def test_a_job_reports_its_stages_and_cost_and_ends_with_the_report(
         assert text.status_code == 200 and "LEU" in text.text
 
 
+class NoDebtSecClient(RichFactsSecClient):
+    """A company whose debt SEC's data does not carry under any tag we know (Oracle's case)."""
+
+    async def get_company_facts(self, cik: str) -> dict[str, Any]:
+        payload = await super().get_company_facts(cik)
+        us_gaap = payload["facts"]["us-gaap"]
+        for tag in [t for t in us_gaap if "Debt" in t or "Notes" in t or "Borrow" in t]:
+            del us_gaap[tag]
+        return payload
+
+
+def test_a_missing_fact_stops_the_paid_step_before_anything_is_spent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "valuation_ai_provider", "fake")
+    app.dependency_overrides[get_sec_client] = NoDebtSecClient
+    with TestClient(app) as client:
+        started = client.post(
+            "/valuation-jobs",
+            json={"ticker": "LEU", "ai": True, "request": {"price": 100}, "rebuild": True},
+            headers=AUTH_HEADERS,
+        )
+        job = _wait(client, started.json()["id"])
+
+        # The free build still shows the report, incomplete, and says what is missing.
+        free = client.post("/companies/LEU/valuation", json={"price": 100}, headers=AUTH_HEADERS)
+
+    assert job["status"] == "error"
+    assert "was not started, so nothing was spent" in job["error"]
+    assert "Net cash" in job["error"] and "Cash or debt is missing" in job["error"]
+    assert job["cost_usd"] == 0 and job["calls"] == {} and job["report"] is None
+    assert free.status_code == 200
+    assert "ledger is incomplete" in free.json()["opening"]["bottom_line"]
+
+
 def test_a_job_without_the_claude_step_is_refused_up_front_when_it_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -99,12 +134,9 @@ def test_an_unknown_job_is_a_404() -> None:
 
 def test_search_over_a_stored_10k_uses_pgvector_and_labels_by_chunk_index() -> None:
     config = load_valuation_ai_config()
-    with TestClient(app) as client:
-        screen = client.post("/themes/nuclear-energy/screen", headers=AUTH_HEADERS).json()
-        ticker = next(r["ticker"] for r in screen["results"] if r["status"] == "active")
-        app.dependency_overrides[get_sec_client] = FixtureSecClient
-        ingested = client.post(f"/companies/{ticker}/filings/ingest", headers=AUTH_HEADERS)
-        assert ingested.status_code == 200
+    ticker = "LEU"
+    app.dependency_overrides[get_sec_client] = FixtureSecClient
+    store_filing(ticker)
     embedder = FakeEmbeddingProvider()
     with SessionLocal() as db:
         company = company_repo.get_by_ticker(db, ticker)
