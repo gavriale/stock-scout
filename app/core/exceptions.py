@@ -91,3 +91,10 @@ class ValuationNotStoredError(AppError):
     """No valuation has been built and stored for this ticker yet."""
 
     status_code = 404
+
+
+class DataIncompleteError(AppError):
+    """SEC's data (or the price) lacks a fact the valuation needs and no model can supply, so the
+    paid Claude step was not started. 422: the request is fine, the company's data is not."""
+
+    status_code = 422

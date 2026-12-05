@@ -650,3 +650,20 @@ about the stored 10-K, the stored valuation and the brief). Done on the branch `
   has no tool to search the 10-K freely (only the brief's five sections); a search tool would be a small
   addition if the brief proves too narrow. The agent's live evaluation was not re-run.
 
+### Fail fast: no paid step when a fact is missing (2026-12-05)
+
+Found on Oracle: its debt was tagged `NotesPayableCurrent` and `LongTermNotesAndLoans` (added to
+`config/valuation_history.yaml`), net cash was missing, the ledger was incomplete, there was no DCF, and the
+Claude step still spent $0.22. Owner: a half-baked report paid for by many users would be a bad outcome.
+
+- **Rule.** `valuation_service._missing_facts`: before the Claude step starts (before any cost and before the
+  10-K download), the free arithmetic runs once. If a *fact* is missing, `DataIncompleteError` (422) ends the build
+  with a message that names it and says nothing was spent. Facts are the ledger rows the assumptions call never
+  adjusts: shares (A6) and net cash (A7) in the cash-flow model; revenue (A1), net cash (A7), shares (A8) and
+  today's margin in the revenue-margin model; plus the price. Judgment rows (growth, discount rate, multiple,
+  year-10 margin) do not stop it, because the model fills those (the NVIDIA capex gap is one).
+- **The free build is unchanged:** it returns the incomplete report, which shows what is missing at no cost.
+- **Not done:** the preflight is a check, not a repair: the tag list still grows company by company, and a gap now
+  shows as a refusal until the config is fixed. An offline sweep of well-known companies' tags to find gaps before
+  users do was not built. The job audit records the refusal like any failed job.
+

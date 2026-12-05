@@ -18,6 +18,7 @@ from app.clients.sec import SecFilingClient
 from app.core.exceptions import (
     AppError,
     CompanyNotFoundError,
+    DataIncompleteError,
     FilingNotFoundError,
     FilingParseError,
     LlmNotConfiguredError,
@@ -52,10 +53,10 @@ from app.services.report_builder import (
     build_report_ai,
 )
 from app.services.report_doc import Report
-from app.services.valuation_assumptions import Override
+from app.services.valuation_assumptions import CASH_FLOW, Override
 from app.services.valuation_jobs import JobProgress
 from app.services.valuation_moat import assess_moat
-from app.services.valuation_model import compute_valuation
+from app.services.valuation_model import Valuation, compute_valuation
 
 logger = logging.getLogger(__name__)
 
@@ -278,6 +279,25 @@ async def _build_with_claude(
             "The Claude step is off: set VALUATION_AI_PROVIDER to claude (needs ANTHROPIC_API_KEY) "
             "or fake."
         )
+    # Before anything is spent or downloaded: the facts the model cannot supply must be there.
+    missing = _missing_facts(
+        compute_valuation(
+            context.analysis,
+            price,
+            price_as_of,
+            overrides,
+            assess_moat(context.analysis, request.moat, model, history_config).rating,
+            model,
+            request.model,
+        ),
+        price,
+    )
+    if missing:
+        raise DataIncompleteError(
+            f"The Claude step was not started, so nothing was spent: {ticker} cannot be valued "
+            f"because {'; '.join(missing)}. Build it without the AI analysis to see the report "
+            "with what is missing, or try again if the price provider failed."
+        )
     cost = CostTracker(
         ai_config.pricing,
         ai_config.budget_abort_usd,
@@ -323,6 +343,30 @@ async def _build_with_claude(
     if request.price is not None:
         report.notes.append(f"The price {request.price:g} was supplied by the caller.")
     return report
+
+
+# What the model may never set: facts, not judgments. The cash-flow model's ledger holds the share
+# count (A6) and net cash (A7); the revenue-margin model's holds revenue (A1), net cash (A7) and
+# the share count (A8) (see report_ai_assumptions.py). The growth rates, discount rate, multiple and
+# year-10 margin are judgments the model can fill, so a gap there does not stop the build.
+_FACT_IDS = {CASH_FLOW: ("A6", "A7")}
+_MARGIN_FACT_IDS = ("A1", "A7", "A8")
+
+
+def _missing_facts(valuation: Valuation, price: float | None) -> list[str]:
+    """What is missing among the facts, each with the ledger's own reason (empty if nothing is)."""
+    ledger = valuation.ledger
+    ids = _FACT_IDS.get(ledger.model, _MARGIN_FACT_IDS)
+    problems = [
+        f"{ledger.items[id].label} is missing ({ledger.items[id].reason.rstrip('.')})"
+        for id in ids
+        if ledger.items[id].value is None
+    ]
+    if ledger.model != CASH_FLOW and ledger.margin_start is None:
+        problems.append("today's (FCF − SBC) margin cannot be computed from SEC's figures")
+    if price is None:
+        problems.append("there is no price (the price provider returned nothing)")
+    return problems
 
 
 def _has_cover_shares(payload: dict[str, Any]) -> bool:

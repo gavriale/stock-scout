@@ -427,6 +427,7 @@ handler (`app/core/error_handlers.py`). Messages say what to do next.
 | 402 | `BudgetExceededError` | The Claude step's running cost passed the cap, and the run was stopped. |
 | 404 | `CompanyNotFoundError`, `FilingNotFoundError`, `JobNotFoundError`, `ValuationNotStoredError` | Unknown ticker or job, no 10-K stored yet (build the valuation with AI analysis), or no valuation built for the ticker yet. |
 | 409 | `ValuationRequiredError` | A brief was asked for a company with no stored valuation. |
+| 422 | `DataIncompleteError` | A fact the model cannot supply (share count, net cash, revenue, price) is missing, so the AI step was not started and nothing was spent. The free build still returns the incomplete report. |
 | 409 | `EmbeddingModelMismatchError` | Stored vectors came from a different embedding model. |
 | 422 | `FilingParseError` | A filing was downloaded but no recognisable sections were found. |
 | 502 | `UpstreamProviderError` | SEC, the price provider or the LLM failed or returned something unusable. |
