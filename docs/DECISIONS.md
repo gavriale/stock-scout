@@ -490,7 +490,13 @@ The opening was rewritten to the owner's template (spec in `docs/SKILL.md`; code
   5-year FCF growth, which "cannot be computed (a value is missing or not positive)". The AI step fills it
   in as a model adjustment. Whether that is a data gap or a real feature of the series is not yet known.
 
-### Open defect: the research validator trusts the model's argument types (2026-12-04, GOOGL)
+### Research validator trusts the model's argument types (2026-12-04, GOOGL): fixed 2026-12-05
+
+**Status: fixed** with options A, C and G below, and part of F (the job error now carries the job id and
+points at the log). `app/schemas/research.py` (Pydantic, strict) checks the shape of `submit_research`
+before the meaning checks run, so a nested object that arrives as text becomes a problem sent back to
+the model. `_run_tool` also catches any exception and logs the raw input. Not done: B, D, E. Tests:
+`tests/unit/test_report_ai_parts.py`. The original analysis follows.
 
 Building GOOGL with the Claude step failed twice with "Something went wrong building the report" (jobs
 `813f4dfc...` at 12:43:37 and `9e984465...` at 12:44:24), then worked on the third attempt. Every HTTP call

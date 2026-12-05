@@ -115,23 +115,30 @@ async def _run(
         job.status, job.error = "error", exc.message
     except Exception:
         logger.exception("Valuation job %s failed", job.id)
-        job.status, job.error = "error", "Something went wrong building the report."
+        job.status, job.error = (
+            "error",
+            f"Something went wrong building the report (job {job.id[:8]}). See the server log.",
+        )
     finally:
         job.finished = time.monotonic()
         db.close()
 
 
 def _reusable(db: Session, body: JobRequest) -> ValuationRecord | None:
-    """Today's stored valuation of this ticker, if it can stand in for the one being asked for.
+    """The newest stored valuation of this ticker, if it can stand in for the one being asked for.
 
     It can when the caller fixed nothing (a report with a chosen price or assumptions is a
-    different report), the stored one is not customized either, it was built today (its price is
-    that day's: an older one is stale, so it is rebuilt), and, if the AI analysis is asked for,
-    the stored one has it. A stored report with the AI analysis also serves a request without it."""
+    different report), the stored one is not customized either, it is at most
+    `reuse_max_age_days` old (config/valuation_ai.yaml; its price is from the day it was built, and
+    the page shows that day), and, if the AI analysis is asked for, the stored one has it. A stored
+    report with the AI analysis also serves a request without it."""
     if is_customized(body.request):
         return None
     record = valuation_repo.latest(db, body.ticker)
-    if record is None or record.customized or record.as_of != date.today():
+    if record is None or record.customized:
+        return None
+    max_age = timedelta(days=load_valuation_ai_config().reuse_max_age_days)
+    if date.today() - record.as_of > max_age:
         return None
     if body.ai and not record.ai:
         return None

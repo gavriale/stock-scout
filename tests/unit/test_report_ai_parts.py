@@ -29,6 +29,7 @@ from app.core.exceptions import (
     ResearchIncompleteError,
     UpstreamProviderError,
 )
+from app.schemas.research import Business, Moat, ResearchSubmission, Risk
 from app.services.ai_cost import CostTracker, usage_cost
 from app.services.config_loader import (
     load_valuation_ai_config,
@@ -47,6 +48,7 @@ from app.services.report_filing import (
 )
 from app.services.report_research import (
     Research,
+    _submit_tool,
     load_cached,
     run_research,
     save_cached,
@@ -392,6 +394,114 @@ def test_a_bad_submission_is_sent_back_with_the_problems_and_can_be_fixed() -> N
     assert answer["is_error"] is True
     assert "3 to 5 entries" in answer["content"] and "citation" in answer["content"]
     assert research.turns == 2
+
+
+# The GOOGL failure: the model sent a nested object as text and the validator raised instead of
+# sending a problem back. Each wrong shape below must come back as a problem, never an exception.
+WRONG_SHAPES = [
+    ("moat", "The moat is wide because of CUDA."),
+    ("business", "It makes chips and sells them."),
+    ("risks", {"risk": "one risk, not a list"}),
+    ("risks", ["a risk written as text"] * 3),
+    ("anomalies", ["explained in text"]),
+    ("unusual_event", "something happened"),
+]
+
+
+@pytest.mark.parametrize(("field", "value"), WRONG_SHAPES)
+def test_a_field_of_the_wrong_type_is_a_problem_not_an_exception(field: str, value: Any) -> None:
+    data = good_submission()
+    data[field] = value
+
+    problems = validate_research(data, {"1.1", "1A.1"}, set(), [])
+
+    assert problems and any(p.startswith(field) for p in problems)
+
+
+def test_nested_fields_of_the_wrong_type_name_their_path() -> None:
+    data = good_submission()
+    data["moat"]["second_opinion"] = "Morningstar says narrow"
+    data["moat"]["rating"] = "enormous"
+    data["risks"][1]["stressed_value"] = "0.05"
+
+    problems = validate_research(data, {"1.1", "1A.1"}, set(), [])
+
+    joined = " ".join(problems)
+    assert "moat.second_opinion" in joined and "moat.rating" in joined
+    assert "risks.1.stressed_value" in joined
+
+
+def test_the_loop_survives_wrong_shapes_and_ends_with_the_valid_answer() -> None:
+    first = good_submission()
+    first["moat"] = "A wide moat."
+    second = good_submission()
+    second["business"] = "It makes things."
+    model = FakeAgentModel(
+        [
+            tool_turn([("a", "submit_research", first)]),
+            tool_turn([("b", "submit_research", second)]),
+            tool_turn([("c", "submit_research", good_submission())]),
+        ]
+    )
+
+    research = research_call(model)
+
+    assert research.turns == 3
+    assert "moat" in model.requests[1]["messages"][-1]["content"][0]["content"]
+    assert "business" in model.requests[2]["messages"][-1]["content"][0]["content"]
+    assert research.data["moat"]["rating"] == "narrow"
+    assert research.data["unusual_event"] is None  # every field is present after parsing
+
+
+def test_an_unexpected_error_while_checking_goes_back_to_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"n": 0}
+    real = validate_research
+
+    def flaky(*args: Any, **kwargs: Any) -> list[str]:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("boom")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr("app.services.report_research.validate_research", flaky)
+    model = FakeAgentModel(
+        [
+            tool_turn([("a", "submit_research", good_submission())]),
+            tool_turn([("b", "submit_research", good_submission())]),
+        ]
+    )
+
+    research = research_call(model)
+
+    assert "RuntimeError" in model.requests[1]["messages"][-1]["content"][0]["content"]
+    assert research.turns == 2
+
+
+def test_a_cache_file_of_the_wrong_shape_is_ignored(tmp_path: Path) -> None:
+    config = AI.model_copy(update={"research_cache_dir": str(tmp_path)})
+    broken = good_submission()
+    broken["moat"] = "text"
+    save_cached(config, "TST", date(2026, 12, 3), Research(broken, [], 0, 1))
+
+    assert load_cached(config, "TST", date(2026, 12, 3)) is None
+
+
+def test_the_declared_tool_schema_and_the_pydantic_model_agree() -> None:
+    tool = _submit_tool(["cost advantage"], [])
+    declared = tool["input_schema"]["properties"]
+    model_fields = ResearchSubmission.model_fields
+    assert set(declared) == set(model_fields)
+    for name, field in (("business", Business), ("moat", Moat)):
+        assert set(declared[name]["properties"]) == set(field.model_fields)
+    risk = declared["risks"]["items"]
+    assert set(risk["properties"]) == set(Risk.model_fields)
+    # what the tool demands, the model must at least know; the model may be more lenient
+    # (`anomalies` is demanded of the model but defaults to none, as the old validator allowed)
+    required = tool["input_schema"]["required"]
+    assert set(required) <= set(model_fields)
+    assert {n for n, f in model_fields.items() if f.is_required()} <= set(required)
 
 
 def test_the_turn_cap_ends_the_loop_with_an_error() -> None:

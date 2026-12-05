@@ -17,6 +17,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.clients.llm.agent_model import (
@@ -26,6 +27,7 @@ from app.clients.llm.agent_model import (
     with_rolling_cache_marker,
 )
 from app.core.exceptions import ResearchIncompleteError
+from app.schemas.research import ResearchSubmission, problems_from
 from app.services.ai_cost import CostTracker
 from app.services.config_models import ValuationAiConfig
 from app.services.history_anomalies import Anomaly
@@ -302,7 +304,16 @@ def validate_research(
     urls: set[str],
     anomaly_ids: list[str],
 ) -> list[str]:
-    """Problems with a submission, in words the model can act on. Empty means it is acceptable."""
+    """Problems with a submission, in words the model can act on. Empty means it is acceptable.
+
+    Two layers. First the shape: `ResearchSubmission` checks every field's type, so a nested object
+    that arrives as text is a problem to send back, not an exception. Then the meaning, on the typed
+    object: are the citations real, are the assumption ids known, is the reasoning long enough."""
+    try:
+        sub = ResearchSubmission.model_validate(data)
+    except ValidationError as exc:
+        return problems_from(exc)
+
     problems: list[str] = []
 
     def cited(citation: str) -> bool:
@@ -313,49 +324,46 @@ def validate_research(
             return True
         return any(found.rstrip(".,;") in urls for found in _URL.findall(text))
 
-    business = data.get("business") or {}
     for key in ("what_it_does", "how_it_makes_money"):
-        if len(str(business.get(key, "")).strip()) < 20:
+        if len(getattr(sub.business, key).strip()) < 20:
             problems.append(f"business.{key} is missing or too short.")
-    if not any(cited(str(c)) for c in business.get("citations", [])):
+    if not any(cited(c) for c in sub.business.citations):
         problems.append("business.citations must include a paragraph label or a searched URL.")
 
-    risks = data.get("risks") or []
-    if not 3 <= len(risks) <= 5:
-        problems.append(f"risks must have 3 to 5 entries, not {len(risks)}.")
-    for i, r in enumerate(risks, 1):
-        if r.get("assumption_id") not in ASSUMPTION_IDS:
+    if not 3 <= len(sub.risks) <= 5:
+        problems.append(f"risks must have 3 to 5 entries, not {len(sub.risks)}.")
+    for i, r in enumerate(sub.risks, 1):
+        if r.assumption_id not in ASSUMPTION_IDS:
             problems.append(f"risk {i}: assumption_id must be one of {', '.join(ASSUMPTION_IDS)}.")
-        if not isinstance(r.get("stressed_value"), int | float):
-            problems.append(f"risk {i}: stressed_value must be a number.")
-        if not cited(str(r.get("citation", ""))):
+        if not cited(r.citation):
             problems.append(
                 f"risk {i}: citation must be a paragraph label shown to you, a URL one of your "
                 "searches returned, or 'computed'."
             )
 
-    moat = data.get("moat") or {}
-    if moat.get("rating") not in RATINGS:
-        problems.append("moat.rating must be none, narrow or wide.")
-    if len(str(moat.get("rating_reason", "")).strip()) < MIN_RATING_REASON_CHARS:
+    if len(sub.moat.rating_reason.strip()) < MIN_RATING_REASON_CHARS:
         problems.append(
             f"moat.rating_reason needs at least {MIN_RATING_REASON_CHARS} characters of reasoning."
         )
-    second = moat.get("second_opinion")
-    if second is not None and not cited(str(second.get("citation", ""))):
+    if sub.moat.second_opinion is not None and not cited(sub.moat.second_opinion.citation):
         problems.append(
             "moat.second_opinion needs a citation (a URL one of your searches returned)."
         )
 
-    event = data.get("unusual_event")
-    if event is not None and not cited(str(event.get("citation", ""))):
+    if sub.unusual_event is not None and not cited(sub.unusual_event.citation):
         problems.append("unusual_event needs a citation (a URL one of your searches returned).")
 
-    explained = {str(a.get("anomaly_id")) for a in data.get("anomalies") or []}
+    explained = {a.anomaly_id for a in sub.anomalies}
     for anomaly_id in anomaly_ids:
         if anomaly_id not in explained:
             problems.append(f"anomalies: no explanation for '{anomaly_id}'.")
     return problems
+
+
+def parse_submission(data: dict[str, Any]) -> dict[str, Any]:
+    """An accepted submission as a plain dict with every field present (the shape the report
+    builder reads). Call it only on data `validate_research` accepted."""
+    return ResearchSubmission.model_validate(data).model_dump(mode="json")
 
 
 # --- the loop ----------------------------------------------------------------------------------
@@ -485,7 +493,7 @@ async def run_research(
                 _run_tool, call, filing, computed_json, labels, urls, anomaly_ids, config
             )
             if call["name"] == "submit_research" and not is_error:
-                submitted = call["input"]
+                submitted = parse_submission(call["input"])
             results.append(
                 {
                     "type": "tool_result",
@@ -547,7 +555,14 @@ def _run_tool(
     if name == "get_computed_results":
         return computed_json, False
     if name == "submit_research":
-        problems = validate_research(args, labels, urls, anomaly_ids)
+        try:
+            problems = validate_research(args, labels, urls, anomaly_ids)
+        except Exception as exc:  # safety net: one bad answer must not end the whole build
+            logger.exception("submit_research could not be checked; input=%.2000r", args)
+            problems = [
+                f"The submission could not be processed ({type(exc).__name__}). "
+                "Resubmit it exactly in the declared format."
+            ]
         if problems:
             return "Not accepted. Fix and call submit_research again:\n- " + "\n- ".join(
                 problems
@@ -569,10 +584,11 @@ def load_cached(config: ValuationAiConfig, ticker: str, day: date) -> Research |
         return None
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
+        ResearchSubmission.model_validate(raw["data"])  # a file of the wrong shape is not reused
         return Research(
             raw["data"], raw.get("urls", []), raw.get("searches", 0), raw.get("turns", 0), True
         )
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, TypeError):  # ValidationError is a ValueError
         logger.warning("Ignoring unreadable research cache %s", path)
         return None
 
