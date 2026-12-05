@@ -9,22 +9,27 @@ optional Claude step researches the company (it searches the 10-K and the web), 
 assumptions that code range-checks, and writes the explanation; code then checks every number in
 the words.
 
-Two more features read what a valuation stores (the 10-K, split into passages with vectors, and SEC's
-figures): a **brief**, a cited summary of the 10-K that is offered only for a company that has a
-valuation, and **Ask**, an agent that answers questions from the stored valuation and the brief.
+The product is three features, each built on the one before it:
+
+| Feature | What it does | Needs |
+|---|---|---|
+| **Valuation** | Builds the report. With the Claude step it also stores the company's 10-K (as searchable passages) and SEC's figures. | Nothing. |
+| **Brief** | A cited summary of the stored 10-K: business, revenue drivers, risks, balance sheet, changes on the prior year. It only reads; it never downloads. | A stored valuation built with the Claude step. |
+| **Ask** | An agent that answers questions from the stored valuation and the brief, and combines them ("does the 10-K support the growth rate the valuation assumes?"). | A stored valuation (and, for 10-K questions, a stored 10-K). |
+
+A read-only **MCP server** (`app/mcp_server/`) lets Claude Desktop read the stored reports; see `docs/MCP.md`.
 
 > **Not investment advice.** This tool produces research leads from public filings and market
 > data. It does not recommend buying or selling anything, and its output can be wrong or
 > incomplete. Verify every figure against the filing.
 
-It is also a teaching project, built in vertical slices for a backend engineer learning Python and
-agentic AI. The brief is in `kickoff_prompt.md`; the guide to the code is in `docs/LEARNING.md`;
-every judgment call made while building is logged in `docs/DECISIONS.md`.
+It is also a teaching project for a backend engineer learning Python and agentic AI. The guide to
+the code is `docs/LEARNING.md`; every judgment call made while building is logged in
+`docs/DECISIONS.md`.
 
-**Status:** the three features (valuation, brief, Ask) and the web page are built. The valuation report (both models, the Claude step, background jobs, stored reports) and
-the web page are built, and the Claude step has run live on four real companies. By default
-everything runs offline on synthetic data. What is not proven, and the open defects, are listed in
-[Known limitations](#known-limitations).
+**Status:** the three features and the web page are built, and the Claude step has run live on
+several real companies. By default everything runs offline on synthetic data. What is not proven,
+and the open defects, are listed in [Known limitations](#known-limitations).
 
 ## Contents
 
@@ -44,10 +49,12 @@ swapped for a fake in tests.
 flowchart LR
   browser(["Web page (React)<br/>served at /ui"]) -->|"HTTP + X-API-Key"| routers
   user(["You (curl, /docs)"]) -->|"HTTP + X-API-Key"| routers
-  agent["Q&A agent CLI<br/>LangGraph + Claude"] -->|"HTTP + X-API-Key<br/>2 tools"| routers
+  mcp["MCP server (stdio)<br/>read-only, 2 tools"] -->|"GET only"| routers
+  desktop(["Claude Desktop"]) --> mcp
+  agent["Ask agent<br/>LangGraph + Claude"] -->|"HTTP + X-API-Key<br/>2 tools"| routers
 
   subgraph service["FastAPI service"]
-    routers["Routers<br/>valuation, valuation jobs, valuations,<br/>companies, agent, health"] --> services["Services<br/>valuation model, report builder,<br/>research agent, jobs, retrieval,<br/>filing parser, brief"]
+    routers["Routers<br/>valuation jobs, valuations,<br/>companies (valuation, brief),<br/>agent, health"] --> services["Services<br/>valuation model, report builder,<br/>research agent, jobs + audit,<br/>filing parser, brief"]
     services --> repos["Repositories"]
     services --> clients["Clients<br/>(swappable, fakes for tests)"]
   end
@@ -56,8 +63,20 @@ flowchart LR
   clients --> sec["SEC EDGAR<br/>XBRL facts + 10-K"]
   clients --> prices["Prices<br/>fixture / Yahoo Finance"]
   clients --> emb["Embeddings<br/>fake / bge-small (local)"]
-  clients -.->|"AI analysis, briefs"| llm["Anthropic API"]
+  clients -.->|"Claude step, briefs"| llm["Anthropic API"]
   agent -.->|"model calls"| llm2["Anthropic API<br/>agent model"]
+```
+
+**One writer, two readers.** Only the valuation stores the 10-K. The brief and Ask read what it stored,
+so they cost no download and need no gate beyond "a valuation exists":
+
+```mermaid
+flowchart LR
+  V["Valuation<br/>(with the Claude step)"] -->|"stores"| S[("10-K passages + vectors<br/>SEC figures<br/>valuation report")]
+  S -->|"reads"| B["Brief<br/>needs a stored valuation"]
+  S -->|"reads"| A["Ask<br/>get_valuation, generate_brief"]
+  B -->|"cited brief"| A
+  N["Valuation without the Claude step"] -->|"stores the report only"| S
 ```
 
 **From a ticker to a report.** The arithmetic needs no model; the Claude step is optional:
@@ -71,37 +90,45 @@ flowchart LR
   D --> F["Margin of safety, reverse DCF,<br/>bear / base / bull, moat,<br/>management, Graham"]
   E --> F
   F --> G["Report<br/>Step 0 screen + 11 steps"]
-  H["Claude step (optional)<br/>research, assumptions, words"] -.-> G
+  B -.-> P{"Preflight: share count, net cash,<br/>revenue, price all present?"}
+  P -->|"no: stop, nothing spent"| X["DataIncompleteError"]
+  P -->|yes| H["Claude step (optional)<br/>research, assumptions, words"]
+  H -.-> G
 ```
 
 **One build, as the web page sees it.** A report with the Claude step takes about a minute, so it
-runs as a background job the page polls:
+runs as a background job the page polls. Every job also leaves an audit row in the database:
 
 ```mermaid
 sequenceDiagram
   participant P as Web page
   participant S as API
   participant M as Claude
+  participant D as Postgres
   P->>S: POST /valuation-jobs
-  alt a report built today is stored
+  alt a report built in the last 30 days is stored
     S-->>P: done, reused (no SEC, price or model call)
   else build it
     S-->>P: job id
     S->>S: SEC facts, price, history, arithmetic
+    S->>S: preflight: refuse now if a fact is missing
+    S->>D: store the 10-K, its passages and SEC's figures
     loop up to 12 model calls, 8 searches, 2 dollars
       S->>M: conversation + tools (search_filing, web_search, submit_research)
       M-->>S: a tool request, or the final submission
     end
     S->>M: assumptions, then the words
-    S->>S: range checks, DCF again, number check, store the report
+    S->>S: range checks, DCF again, number check
+    S->>D: store the report
   end
+  S->>D: audit rows (job, stages, cost, error)
   P->>S: GET /valuation-jobs/id, every second
   S-->>P: stage and running cost, then the report
 ```
 
-**Data model.** Appending a row per run keeps history; deleting a filing deletes its chunks and
-figures (`ON DELETE CASCADE`). Stored valuations are keyed by ticker, not by foreign key, so any
-SEC-listed company can have one.
+**Data model.** A new report is a new row, never an overwrite, so history is kept. Deleting a filing deletes
+its chunks, figures and briefs (`ON DELETE CASCADE`). Stored valuations are keyed by ticker, not by foreign
+key, so any SEC-listed company can have one.
 
 ```mermaid
 erDiagram
@@ -109,6 +136,8 @@ erDiagram
   filing ||--o{ filing_chunk : "split into"
   filing ||--o{ financial_fact : "reports"
   filing ||--o{ brief : "written from"
+  valuation_report ||--o{ valuation_job : "produced by"
+  valuation_job ||--o{ valuation_job_event : "has"
 
   company {
     int id
@@ -154,6 +183,20 @@ erDiagram
     json report
     datetime created_at
   }
+  valuation_job {
+    string id
+    string ticker
+    string status
+    float cost_usd
+    string error_message
+    int report_id
+  }
+  valuation_job_event {
+    string job_id
+    string kind
+    string stage
+    float cost_usd
+  }
 ```
 
 ## Quickstart
@@ -167,9 +210,9 @@ curl http://localhost:8000/health
 ```
 
 Open the web page at <http://localhost:8000/ui/>, or the interactive API docs at
-<http://localhost:8000/docs>. With the defaults (`SEC_PROVIDER=fixture`, `PRICE_PROVIDER=fixture`, `EMBEDDING_PROVIDER=fake`,
-`BRIEF_PROVIDER=extractive`, `VALUATION_AI_PROVIDER=off`) everything runs offline, with no keys and
-no cost, on synthetic data.
+<http://localhost:8000/docs>. With the defaults (`SEC_PROVIDER=fixture`, `PRICE_PROVIDER=fixture`,
+`EMBEDDING_PROVIDER=fake`, `BRIEF_PROVIDER=extractive`, `VALUATION_AI_PROVIDER=off`) everything runs
+offline, with no keys and no cost, on synthetic data.
 
 **For real reports**, set these in `.env` and recreate the container (`docker compose up -d`):
 
@@ -208,9 +251,9 @@ key in Settings once; it is kept in your browser.
   for the arithmetic-only report (a few seconds, no cost). Asking again for a company built in the
   last 30 days shows the stored report at once ("Showing the report stored on ... at ...", no cost), with a
   **Rebuild with AI** button. The **Rebuild** switch next to AI analysis does the same on the first
-  click, ignoring the stored report. A link such as `#/valuation/TSLA` builds without the AI, so following
-  a link never spends money. Optional price and assumption overrides go in a collapsed box; the
-  report downloads as Markdown.
+  click, ignoring the stored report. A link such as `#/valuation/TSLA` builds without the AI, so
+  following a link never spends money. Optional price and assumption overrides go in a collapsed box;
+  the report downloads as Markdown.
 - **Brief.** A cited summary of a company's stored 10-K, **only for a company that has a stored
   valuation** (build it on the Valuation page first; the ticker list offers those companies). The
   brief never downloads anything: the 10-K is stored when the valuation is built with AI analysis,
@@ -246,23 +289,25 @@ years) is valued on revenue and a margin that moves in a straight line from toda
 level; the report says which rule switched it. Everything after the projection is the same code.
 
 **The Claude step** (`?ai=true`, or the page's switch) is a workflow with one agent inside it:
-1. A **research agent**, a plain loop written for this project (not a framework), with hard limits
+1. A **preflight** refuses to start if a fact the model cannot supply (share count, net cash,
+   revenue, the price) is missing, so a report that could not have a value per share costs nothing.
+2. A **research agent**, a plain loop written for this project (not a framework), with hard limits
    in code: 12 model calls, 8 web searches, abort past $2.00. It reads the numbers code computed,
    **searches the 10-K** with hybrid retrieval (vector ranking fused with keyword ranking, through
    pgvector: a 10-K that is not stored yet is downloaded and stored first, together with SEC's
-   figures), can search the web, and submits a
-   structured answer that code validates (known assumption ids, citations only to passages it was
-   actually shown).
-2. An **assumptions** call: the model may adjust the rule defaults and set the bear and bull
+   figures), can search the web, and submits a structured answer that code validates (known
+   assumption ids, citations only to passages it was actually shown).
+3. An **assumptions** call: the model may adjust the rule defaults and set the bear and bull
    cases, each with a reason; every value passes the same range check as your own override, and
-   your overrides always win.
-3. **Code re-runs the DCF** with the accepted values.
-4. A **writer** call explains each step and the opening's phrases, and a **validator** checks every
+   your overrides always win. It may adjust judgments (growth, discount rate, multiple), never facts.
+4. **Code re-runs the DCF** with the accepted values.
+5. A **writer** call explains each step and the opening's phrases, and a **validator** checks every
    number in the words against the numbers it was given (one retry, then the text is marked
    `[unverified]`).
 
 Reports are **stored** (`valuation_report`): a report built in the last 30 days
-(`reuse_max_age_days` in `config/valuation_ai.yaml`) is reused instead of rebuilt unless something was customized or you press Rebuild.
+(`reuse_max_age_days` in `config/valuation_ai.yaml`) is reused instead of rebuilt unless something was
+customized or you press Rebuild.
 
 ## Using it
 
@@ -271,15 +316,15 @@ Every endpoint except `/health` needs the header `X-API-Key` (default `dev-local
 | Endpoint | What it does |
 |---|---|
 | `GET /health` | Confirms the API is up and can reach Postgres. |
-| `POST /companies/{ticker}/valuation` | The valuation report for any SEC-listed ticker, as JSON (`?format=markdown` for the text, `?mode=short` to drop the "why" and the pitfalls, `?ai=true` for the Claude step). The body may set a price and assumption overrides by id. The finished report is stored. |
-| `GET /companies/{ticker}/valuation/latest` | The newest stored valuation of the ticker, with when it was stored. Nothing is built. |
-| `GET /companies/{ticker}/valuation/history` | Steps 1 and 2 only: the 11 years of figures and what the business has proven. No model. |
 | `POST /valuation-jobs` | Start a report in the background (or get a stored one at most 30 days old at once, `reused: true`). `rebuild: true` forces a new build. |
 | `GET /valuation-jobs/{job_id}` | The job's stage, running cost, searches and model calls; the report when it is done. |
 | `GET /valuation-jobs/{job_id}/markdown` | The finished report as Markdown. |
+| `POST /companies/{ticker}/valuation` | The valuation report for any SEC-listed ticker, as JSON (`?format=markdown` for the text, `?mode=short` to drop the "why" and the pitfalls, `?ai=true` for the Claude step). The body may set a price and assumption overrides by id. The finished report is stored. |
+| `GET /companies/{ticker}/valuation/latest` | The newest stored valuation of the ticker, with when it was stored. Nothing is built. |
+| `GET /companies/{ticker}/valuation/history` | Steps 1 and 2 only: the 11 years of figures and what the business has proven. No model. |
 | `GET /valuations` | The companies with a stored valuation, the newest of each. |
-| `POST /agent/ask` | Ask the agent a question; it chooses and calls its tools and returns its answer and every step. Costs tokens on each call. |
 | `POST /companies/{ticker}/brief` | A five-section cited brief of the stored 10-K, only for a company with a stored valuation (else 409). An LLM-written one is stored and reused; `?refresh=true` rewrites it. |
+| `POST /agent/ask` | Ask the agent a question; it chooses and calls its tools and returns its answer and every step. Costs tokens on each call. |
 
 A valuation, three ways:
 
@@ -313,23 +358,27 @@ stored and reused (`cached: true`); a stored brief is replaced automatically whe
 config, the prompt or the model change, and `?refresh=true` forces a rewrite. Every brief carries a
 `data_notice` saying which reports its numbers come from and how old they are.
 
-**The agent.** The easiest way is Swagger UI at <http://localhost:8000/docs>: click **Authorize**,
+**Ask.** The easiest way is Swagger UI at <http://localhost:8000/docs>: click **Authorize**,
 enter the API key once, then try `POST /agent/ask`. Or from a terminal (the API running and `.env`
 holding `ANTHROPIC_API_KEY`, a paid API key):
 
 ```bash
-python -m app.agent "What does the stored NVDA valuation say, and how old is it?"
+python -m app.agent "What are NVDA's main risks in its 10-K, and does its valuation account for them?"
 python -m app.agent.eval        # check the real model's behaviour on data/eval/agent_questions.yaml
 ```
 
-Its two tools (`get_valuation`, `generate_brief`) are thin wrappers over this API. Details, the failure handling and the testing
-layers are in `docs/AGENT.md`.
+Its two tools (`get_valuation`, `generate_brief`) are thin wrappers over this API. Details, the
+failure handling and the testing layers are in `docs/AGENT.md`.
 
 **Building a report from the command line** (it uses the same database and providers as the API):
 
 ```bash
 python -m app.scripts.build_valuation_report TSLA --ai
 ```
+
+**Reading the audit trail.** Every valuation job leaves a row in `valuation_job` (stages, cost, error and
+traceback) and its stage changes in `valuation_job_event`, so a failure can be found with SQL; see
+`app/services/job_audit.py`.
 
 ## Configuration
 
@@ -355,7 +404,7 @@ changing it is a data change, not a code change.
 |---|---|
 | `config/valuation_model.yaml` | The valuation's rules: the assumption defaults and ranges, the revenue-margin model, scenarios, sensitivity grids, the Step 0 screen, the opening's wording, Graham's thresholds. |
 | `config/valuation_history.yaml` | Which XBRL tags may carry each figure (cash, debt, capex, shares...), the anomaly thresholds, the history blocks. |
-| `config/valuation_ai.yaml` | The Claude step: model, prices, the caps (calls, searches, dollars), the research search limits. |
+| `config/valuation_ai.yaml` | The Claude step: model, prices, the caps (calls, searches, dollars), the research search limits, how long a stored report is reused. |
 | `config/brief.yaml` | Brief sections, their search queries, and the disclaimer text. |
 | `config/financial_metrics.yaml` | Which XBRL tags may carry each brief metric, and how quarterly periods are matched. |
 
@@ -365,6 +414,11 @@ changing it is a data change, not a code change.
   arithmetic in Python. The model proposes assumptions (range-checked by code) and writes the
   explanation (every number checked against the data). A model that does arithmetic is a model that
   can be wrong in a way nobody notices.
+- **Fail fast before spending.** A fact the model cannot supply (share count, net cash, revenue, price) is
+  checked before the Claude step starts. A company whose data has a gap is refused with a message naming it,
+  and nothing is spent, instead of paying for a report with no value per share.
+- **Only the valuation stores the 10-K.** The brief and Ask read what building a valuation with AI
+  analysis stored; they never download. One place writes, two places read.
 - **One agent where the path is unknown, a workflow everywhere else.** The report is a fixed
   pipeline; only the research stage is an agent, with its limits (turns, searches, dollars) in code,
   not in the prompt. The research loop is written by hand so those limits are visible; the
@@ -374,11 +428,13 @@ changing it is a data change, not a code change.
   trimmed 10-K on every turn.
 - **Two valuation models, chosen by a rule the report states.** A company with no cash flow gets a
   revenue-and-margin projection instead of a refusal; both share every step after the projection.
-- **Stored reports, reused by day.** A report is saved; asking again the same day costs nothing.
-  The key is the day, which is coarse (see the limitations).
-- **Background jobs, polled.** A report with the Claude step takes about a minute, so the page
-  starts a job and polls it each second. Jobs live in memory in one process: simple, and not
-  restart-proof.
+- **Stored reports, reused for 30 days.** A report is saved; asking again within 30 days costs nothing
+  unless something was customized or you rebuild. The price in it is from the day it was built, and the
+  page shows that day.
+- **Background jobs, polled, with an audit trail.** A report with the Claude step takes about a minute, so
+  the page starts a job and polls it each second. Jobs live in memory in one process (simple, and not
+  restart-proof); a listener writes each job's stages, cost and error to the database so a failure can be read
+  afterwards. The audit is a record, not a recovery.
 - **Sync database layer, async outbound HTTP.** SQLAlchemy sessions are plain sync `Session`s. Calls
   to SEC, the price provider and the LLM are async (`httpx.AsyncClient`). Where an async route needs
   the database, the work runs in a worker thread.
@@ -387,10 +443,9 @@ changing it is a data change, not a code change.
 - **Postgres + pgvector, not a separate vector database.** One database for relational data and
   embeddings: one connection pool, one backup story, one migration tool. A filing and its chunks are
   written and deleted in one transaction. The cost is fewer built-in retrieval features than a
-  dedicated vector database. Chunks use an HNSW index (cosine). The full Russell 2000 would be
-  roughly 600,000 chunks, under 1 GB of vectors; we would revisit with tens of millions of vectors,
-  strict latency targets under heavy traffic, or a need for managed hybrid search. The longer
-  reasoning is in `docs/RAG.md`.
+  dedicated vector database. Chunks use an HNSW index (cosine). We would revisit with tens of
+  millions of vectors, strict latency targets under heavy traffic, or a need for managed hybrid search.
+  The longer reasoning is in `docs/RAG.md`.
 - **Text for narrative, XBRL for numbers.** The 10-K parser flattens tables and skips the financial
   statements on purpose, so figures come from SEC's structured XBRL data, which labels each number
   with its period and filing. SEC's company-facts API leaves out any value that carries a dimension,
@@ -401,12 +456,11 @@ changing it is a data change, not a code change.
   fixed in the table. Each filing records which model embedded it, and search refuses to compare
   across models.
 - **An agent that is a client of the API.** It reaches the service over HTTP with its own key, so
-  every tool call can time out or fail like any real client's.
+  every tool call can time out or fail like any real client's. The MCP server works the same way and
+  can only send GET requests.
 - **SEC fair access.** A descriptive User-Agent with a contact address (`SEC_CONTACT_EMAIL`), at
   most 5 requests/second (SEC's ceiling is 10), a retry when a connection cannot open, and every
   filing cached by accession number so it is never downloaded twice.
-- **Only the valuation stores the 10-K.** The brief and Ask read what building a valuation with AI
-  analysis stored; they never download. One place writes, two places read.
 - **The fixture providers are synthetic, not cached real data.** Illustrative numbers for
   development and tests.
 
@@ -427,8 +481,8 @@ handler (`app/core/error_handlers.py`). Messages say what to do next.
 | 402 | `BudgetExceededError` | The Claude step's running cost passed the cap, and the run was stopped. |
 | 404 | `CompanyNotFoundError`, `FilingNotFoundError`, `JobNotFoundError`, `ValuationNotStoredError` | Unknown ticker or job, no 10-K stored yet (build the valuation with AI analysis), or no valuation built for the ticker yet. |
 | 409 | `ValuationRequiredError` | A brief was asked for a company with no stored valuation. |
-| 422 | `DataIncompleteError` | A fact the model cannot supply (share count, net cash, revenue, price) is missing, so the AI step was not started and nothing was spent. The free build still returns the incomplete report. |
 | 409 | `EmbeddingModelMismatchError` | Stored vectors came from a different embedding model. |
+| 422 | `DataIncompleteError` | A fact the model cannot supply (share count, net cash, revenue, price) is missing, so the AI step was not started and nothing was spent. The free build still returns the incomplete report. |
 | 422 | `FilingParseError` | A filing was downloaded but no recognisable sections were found. |
 | 502 | `UpstreamProviderError` | SEC, the price provider or the LLM failed or returned something unusable. |
 | 502 | `ResearchIncompleteError` | The research loop ended without a valid submission. |
@@ -447,10 +501,9 @@ How specific failures are handled:
 - **LLM output is untrusted:** a brief claim with no citation, or citing a source that was never
   offered, is dropped and counted in `dropped_claims`. In the valuation step the research's final
   answer is validated and a malformed one is sent back to the model; every assumption passes the
-  range check; every number in the written text must match the data (see the limitations for a
-  gap in the first of these).
-- **A failed job** ends with a message on the job. A failed save of a finished report is logged, not
-  raised, so a report that cost money is not lost.
+  range check; every number in the written text must match the data.
+- **A failed job** ends with a message on the job and a row in the audit tables. A failed save of a
+  finished report is logged, not raised, so a report that cost money is not lost.
 - **The agent:** timeouts, retries with exponential backoff and jitter (only when repeating is
   safe), classified errors, malformed or empty results, oversized results (cut with an explicit
   marker), model failures, and a step limit. A failed tool is reported to the model as a failure.
@@ -463,17 +516,19 @@ How specific failures are handled:
 - **No invented data.** The agent may only state facts a tool returned and says when it has no tool
   for a question. A report's numbers are computed, and a valuation is a snapshot: its date is always
   shown.
-- **A cost cap.** The Claude step aborts past a dollar limit that lives in config, not in the
-  prompt; the running cost is shown while it works.
+- **A cost cap, and a check before it.** The Claude step aborts past a dollar limit that lives in
+  config, not in the prompt, and does not start at all when a fact it cannot supply is missing.
+  The running cost is shown while it works.
 - **Secrets.** Keys come from the environment; `.env` is git-ignored and `.env.example` holds
   placeholders only.
-- **Access.** Every endpoint except `/health` requires the shared API key.
+- **Access.** Every endpoint except `/health` requires the shared API key. The MCP server holds that key
+  in its client's config file in plain text (`docs/MCP.md`), so treat that file like the key.
 - **SEC politeness.** Identifying User-Agent, rate cap and caching, as above.
 - **Citations.** Every brief statement points to a real passage or figure. The check proves the
   citation exists, not that the source supports the claim; in `extractive` mode nothing is
   paraphrased, so that gap cannot arise.
 - **Untrusted text reaches the model.** Filings and web pages are read by the research agent and the
-  Q&A agent. The prompts say to treat them as data, but that is a mitigation, not a guarantee, and
+  Ask agent. The prompts say to treat them as data, but that is a mitigation, not a guarantee, and
   one agent tool writes to the database (`get_valuation` stores the free valuation when none exists).
 - **Disclosure.** For companies that are major partners or competitors of Anthropic (a list in
   config), the report says so, because the model that helps write it is made by Anthropic.
@@ -481,34 +536,31 @@ How specific failures are handled:
 ## Known limitations
 
 **The valuation report**
-- **An open defect:** the research validator assumes the model's final answer has the types its schema
-  describes. When the model sends a nested field as text instead of an object, the check raises an
-  error instead of sending a message back, and the job fails with a generic message (seen twice on
-  GOOGL, about $0.19 wasted). Diagnosed and written up in `docs/DECISIONS.md`; not fixed.
-- **Quality is not reviewed.** The Claude step has run live on four companies; every field was filled
-  and every number checked, but no one has judged whether the text is good. There is no uncached
+- **Quality is not reviewed.** The Claude step has run live on a handful of companies; every field was
+  filled and every number checked, but no one has judged whether the text is good. There is no uncached
   baseline for prompt caching, and costs are the meter's estimate, not a bill.
+- **Data gaps come from a hand-kept tag list.** Companies tag their balance sheets differently, so a company
+  whose debt or cash sits under a tag in no list gets an incomplete ledger. The preflight now refuses the paid
+  step in that case (a clear error, nothing spent) and the free build shows what is missing, but the list still
+  grows company by company (Tesla, Planet Labs, NVIDIA, Oracle). No offline check of many companies' tags
+  exists yet.
 - **Stored reports are reused for up to 30 days.** One built by older code, prompts or config is served
-  (with the date it was stored, and its price from that day) until someone rebuilds it, and reuse looks only at the newest stored row, so a later
-  arithmetic-only build can hide a same-day AI report. Jobs live in memory in one process and are
-  lost on a restart; the research cache lives inside the container.
-- **The research agent's search has no evaluation** and no similarity
-  cutoff, so a weak passage can come back. The first search of an unstored filing takes about 25
-  seconds (loading the embedding model and embedding about 160 chunks on CPU).
-- **Web search is unreliable to diagnose:** the first live run's searches returned nothing and the
-  cause was never found; each report's notes now say how the searches went.
-- **Data gaps stay visible.** NVIDIA's capex is missing for fiscal years 2016-2021 in SEC's data, so its
-  arithmetic-only report has an incomplete ledger (the AI step fills the missing growth rate). A
-  reported total debt now wins over adding current and long-term debt, which lowered Tesla's net
-  cash by about 6 billion compared with the reference report.
+  (with the date it was stored, and its price from that day) until someone rebuilds it (the Rebuild switch).
+  Reuse looks only at the newest stored row, so a later arithmetic-only build can hide a recent AI report.
+  Jobs live in memory in one process and are lost on a restart (the audit rows say what happened, they do not
+  bring a job back); the research cache lives inside the container.
+- **The research agent's search has no evaluation** and no similarity cutoff, so a weak passage can come
+  back. The first search of an unstored filing takes about 25 seconds (loading the embedding model and
+  embedding about 160 chunks on CPU).
+- **Web search is unreliable to diagnose:** some live runs' searches returned nothing or invalid input; each
+  report's notes say how the searches went.
 - **Checked against references, not forced:** the revenue-margin model reproduces the reference Planet
   Labs base value and reverse-DCF figures, but not its bear and bull cases (the stated defaults
   give different numbers); the Step 0 check for NVIDIA could only be verified as a formula.
 - The report template's "Verification" line (a verification appendix) is not built, and the opening
   carries no inline citations.
-- Jobs live in memory, but every job also leaves an audit row (`valuation_job`, `valuation_job_event`: stages,
-  cost, error and traceback; query it with SQL, see `app/services/job_audit.py`). Requests refused before a
-  job exists are not recorded.
+- A valuation without the AI analysis downloads no 10-K, so a brief and Ask's 10-K questions are
+  unavailable for it until it is rebuilt with AI analysis.
 - The MCP server is read-only and has only been run through the Inspector and in-process tests, not
   yet through Claude Desktop (`docs/MCP.md`).
 
@@ -520,8 +572,6 @@ How specific failures are handled:
   Tests always use the synthetic providers, whatever `.env` says.
 - `yfinance` reads Yahoo Finance through an unofficial library: no key and no daily quota, but it
   can break or be blocked without notice, and Yahoo's terms limit it to personal use.
-- A valuation without the AI analysis downloads no 10-K, so a brief and Ask's 10-K questions are
-  unavailable for it until it is rebuilt with AI analysis.
 - 10-K only: amendments (10-K/A) are skipped, only the latest 10-K per company is used for text, and
   a 10-Q's text is not read (the valuation uses its figures and, for a multi-class company, its
   cover page).
@@ -529,25 +579,25 @@ How specific failures are handled:
   is reported, not hidden.
 
 **Retrieval and briefs**
-- Chunks do not overlap. On the real LEU filing the default size (1,500) matched the best size
-  tested, and overlap and the BGE query instruction gave no consistent gain (see `docs/RAG.md`);
-  this is one filing and 17 questions. The brief's search queries were tuned on LEU and read
-  against BWXT and SMR.
+- Chunks do not overlap. On the one real filing measured (LEU) the default size matched the best size
+  tested, and overlap gave no consistent gain; the evaluation scripts were removed, so this cannot be
+  re-run (`docs/RAG.md`). The brief's search queries were tuned on LEU and read against BWXT and SMR.
 - Similarity scores cannot tell a question the filing answers from one it does not (measured), so
   there is no score cutoff for "not found".
 - A stored brief is not time-limited, so it never expires on its own: use `refresh=true` for a new
   one.
-- The Q&A agent and the `claude` brief provider have run live only on the synthetic fixture data
-  (seven agent questions pass); the `get_valuation` tool and the Ask page have not run against the
-  real model.
+- Ask can only reach the brief's five sections and the valuation; it has no tool to search the 10-K
+  freely.
+- The Ask agent and the `claude` brief provider have run live only on the synthetic fixture data, and
+  not since the theme tools were removed; the updated questions in `data/eval/agent_questions.yaml` and
+  the `get_valuation` tool have not run against the real model.
 
 **Security and operations**
 - One shared API key, compared with a plain string comparison (not constant time), with a default
   value. No per-user accounts, roles or rate limiting.
 - No HTTPS or deployment setup: Compose is a development configuration (published database port,
   default passwords, `--reload`).
-- `/health` has no error handling, so an unreachable database returns a raw 500 (this is the subject
-  of the Slice 0 exercises in `docs/YOUR_TURN.md`).
+- `/health` has no error handling, so an unreachable database returns a raw 500.
 - Logging is plain text, with no request correlation ids.
 - The agent's `get_valuation` can store a valuation with no approval step. Anyone holding the API
   key can call `POST /agent/ask` or start a report with the Claude step, which spend money, and the
@@ -584,19 +634,19 @@ the Claude step always sends well-formed output.
 | File | What it is |
 |---|---|
 | `docs/SKILL.md` | The specification of the valuation report: the steps, the formulas, the revenue-margin model, the opening and Step 0. |
-| `docs/DECISIONS.md` | Every judgment call and incident while building the report, with the reason, what did not reproduce, and what is still open. |
-| `docs/LEARNING.md` | Per-slice guide: what was added, reading order, Python concepts next to Java/C# equivalents. |
+| `docs/DECISIONS.md` | Every judgment call and incident while building, with the reason, what did not reproduce, and what is still open. It is a history: older entries describe code that was later removed. |
+| `docs/LEARNING.md` | Per-slice guide: what was added, reading order, Python concepts next to Java/C# equivalents. Early slices describe removed code (a note at its top says which). |
 | `docs/YOUR_TURN.md` | Small exercises per slice. |
-| `docs/RAG.md` | How retrieval works here, the evaluation, and its measured results. |
-| `docs/AGENT.md` | The Q&A agent: loop, tools, failure handling, testing, first live run. |
+| `docs/RAG.md` | How retrieval works here and what was measured. |
+| `docs/AGENT.md` | The Ask agent: loop, tools, failure handling, testing. |
+| `docs/MCP.md` | The read-only MCP server: what it offers, how to run and connect it. |
 | `docs/IDEAS.md` | Ideas beyond the current scope. |
 | `docs/STUDY_PLAN.md` | A five-week plan for understanding the whole system: RAG, the agent (LangChain and LangGraph), and how they fit together. |
 | `docs/FRONTEND.md` | The web page: layout, how it talks to the API, how to run and test it. |
-| `docs/guide.html` | The interactive learning guide (slices, RAG and agent deep-dives, jargon glossary). Open it in a browser; checks are in `docs/guide_checks/`. |
-| `kickoff_prompt.md` | The original project brief (the theme-scout version). |
+| `docs/guide.html` | The interactive learning guide (slices, RAG and agent deep-dives, jargon glossary). Open it in a browser; checks are in `docs/guide_checks/`. Its early slices describe removed code. |
 
 ## Tech stack
 
 Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2.0 · Alembic · Postgres + pgvector ·
-sentence-transformers · LangChain / LangGraph · the Anthropic API (httpx) · React · TypeScript ·
+sentence-transformers · LangChain / LangGraph · the Anthropic API (httpx) · MCP · React · TypeScript ·
 Vite · Docker Compose · pytest · Ruff · mypy · GitHub Actions.

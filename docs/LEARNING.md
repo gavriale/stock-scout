@@ -1,5 +1,12 @@
 # Learning log
 
+> **Read this first (2026-12-05).** This guide was written slice by slice, as the project grew. The
+> theme screener was removed afterwards (see `docs/DECISIONS.md`), and with it the endpoints, tools and
+> scripts that some slices name: the ingest, search, score, profile and financials endpoints, the agent's
+> theme and ingest tools, and the retrieval-evaluation scripts. Those slices are kept for the concepts they
+> teach (parsing, chunking, embeddings, retrieval, XBRL, the agent loop), not as a description of the
+> current code. For what exists now, read `README.md`; for the three features, the last sections here.
+
 One section per slice: what was added, a reading order, the Python/FastAPI
 concepts it introduces, and where it differs from Java/C#.
 
@@ -65,167 +72,6 @@ concepts it introduces, and where it differs from Java/C#.
   structured JSON. Revisit once there's a real request flow (Slice 1)
   worth adding correlation ids to.
 
-## Slice 1 — Nuclear Energy: seeded universe, fundamentals, scored screening
-
-### What was added
-
-- 5 ORM models (`app/models/`): `Company`, `Theme`, `CompanyThemeTag`,
-  `FundamentalsSnapshot`, `ScreenResult`, plus migration `0002` —
-  generated with `alembic revision --autogenerate`, the normal path once
-  models exist (`0001` was hand-written because it had no models to diff).
-- `MarketDataProvider` interface (`app/clients/market_data/base.py`) with
-  two implementations: `FixtureMarketDataProvider` (synthetic data, the
-  default) and `AlphaVantageMarketDataProvider` (real, async httpx, needs
-  `ALPHA_VANTAGE_API_KEY`).
-- The scoring model (`app/services/screening_service.py`): five
-  configurable components (`config/scoring.yaml`) combined into a 0-100
-  score plus a human-readable reason per component.
-- Tagging (`app/services/tagging_service.py`): seed-list membership
-  (`source="seed_list"`) plus keyword-substring corroboration against the
-  provider's company description.
-- Three endpoints on `/themes` (API-key protected, paginated list):
-  `GET /themes`, `POST /themes/{slug}/screen`,
-  `GET /themes/{slug}/screen/latest`.
-- `app/scripts/seed_universe.py` — idempotent seeding from
-  `data/themes/*.yaml` + `data/universe/*_seed.csv`.
-- Custom exceptions + a global handler (`app/core/exceptions.py`,
-  `error_handlers.py`), API-key auth (`app/core/security.py`), pagination
-  (`app/core/pagination.py`).
-- 16 tests: pure unit tests on the scoring/tagging logic (no DB, no
-  network) and integration tests on the real endpoint against a real
-  Postgres.
-
-### Reading order
-
-1. `data/themes/nuclear_energy.yaml`, `data/universe/nuclear_energy_seed.csv`
-   — the theme's actual content
-2. `app/models/*.py` — the tables, then `alembic/versions/0002_*.py` —
-   what autogenerate produced from them
-3. `app/clients/market_data/base.py` — the provider interface — then
-   `fixture.py` (read fully) and skim `alpha_vantage.py`
-4. `app/services/config_loader.py` + `config_models.py` — how YAML becomes
-   validated config
-5. `app/services/screening_service.py` — start with `score_company` (pure,
-   easy to trace by hand), then `_load_fundamentals`, then `run_screen`
-6. `app/services/tagging_service.py` — small and pure, read in one pass
-7. `app/repositories/*.py` — plain sync functions, no surprises
-8. `app/routers/themes.py` — how it all gets wired to HTTP
-9. `tests/unit/test_screening_service.py` — read alongside `score_company`;
-   each test is a specific scoring scenario
-10. `tests/integration/test_screen_endpoint.py` — the same flow, end to end
-
-### Concepts introduced
-
-- **ABCs as interfaces** (`MarketDataProvider`): `@abstractmethod` is
-  Python's version of a Java/C# `interface` method — a subclass that
-  doesn't implement it fails at instantiation, not silently at the call
-  site. `FixtureMarketDataProvider` and `AlphaVantageMarketDataProvider`
-  are interchangeable because routers/services only ever type-hint the
-  interface.
-- **Bridging sync DB code from an async route** (`screening_service.py`):
-  `Depends()`-injected sync dependencies get threadpooled automatically by
-  FastAPI, but a plain function call to sync code from inside an `async
-  def` does not — you wrap it yourself with
-  `starlette.concurrency.run_in_threadpool`. We learned this the hard way:
-  an earlier version called `asyncio.gather` around DB writes directly and
-  hit `"Session is already flushing"`, because one `Session` was being
-  touched from multiple worker threads at once. The fix scopes
-  `asyncio.gather` tightly around the pure-network provider calls only
-  (`_load_fundamentals`), keeping every DB read/write a plain sequential
-  loop.
-- **SQLAlchemy 2.0's `Mapped`/`mapped_column`**: the column's Python type
-  and DB type are declared together in one annotation, which is also what
-  mypy reads — compare to 1.x's untyped `Column(String)`.
-- **`functools.lru_cache` as a config-loading pattern**
-  (`config_loader.py`): YAML is parsed once per process, not once per
-  request — the same tradeoff as config read once at Spring Boot startup.
-- **Repositories don't commit** (`app/repositories/*.py`): every repo
-  function `flush()`es (so the row gets an id within the transaction) and
-  leaves `commit()`/rollback to the caller — the same reasoning as not
-  calling `SaveChanges()` inside an EF Core repository method.
-
-### A second bug worth knowing about: N+1 queries
-
-`_load_fundamentals`'s original cache-read step looked up one company's
-fresh snapshot at a time, inside a `for c in companies` loop — one query
-to list the theme's companies, then one more query *per company* to check
-the cache. Classic N+1, the same shape as lazy-loading a collection inside
-a `foreach` over its parent list in Hibernate/EF Core. Harmless at 8 seeded
-companies, but it's the code path Slice 2 runs for every theme's universe,
-so it was batched into one query instead:
-`fundamentals_repo.get_fresh_snapshots(db, company_ids, not_before)` --
-same "latest row per group" shape (`GROUP BY` + join back) already used in
-`screen_repo.get_latest_results`, just filtered to `company_id IN (...)`
-across every company in the theme at once.
-
-### A deliberate design choice worth re-reading
-
-Every missing fundamentals field scores **0** for its component, including
-debt-to-equity (where "unknown" isn't obviously as bad as "high debt").
-That's simple and transparent, but arguably too harsh for that one
-component — see `docs/YOUR_TURN.md` for an exercise that revisits it.
-
-## Slice 2 — all six themes via config
-
-### What was added
-
-- Five new themes — AI, Quantum Computing, Silicon Photonics, Robotics,
-  Space — each just a `data/themes/<theme>.yaml` plus a
-  `data/universe/<theme>_seed.csv`. **No application code changed** to
-  support them: `seed_universe.py` globs every `*.yaml` in the themes dir,
-  and `load_theme_config(slug)` resolves any slug to its file. That's the
-  payoff of Slice 1's "themes are config" rule, and this slice is the
-  proof it held.
-- Synthetic fixture fundamentals for the 29 new tickers
-  (`app/clients/market_data/fixture.py`), so every theme screens
-  meaningfully under the default `fixture` provider. A new theme's tickers
-  need an entry there too — otherwise they screen as all-unknown.
-- `tests/unit/test_theme_configs.py` — validates every theme's YAML and
-  seed CSV (well-formed CIKs, no duplicate tickers) with no DB needed; and
-  parametrized integration tests that screen all six themes.
-
-### Where the seed data came from
-
-Tickers are my curated picks; every CIK was checked against SEC's own
-`company_tickers.json` (the 8 existing Nuclear CIKs matched it exactly,
-which validates the method). Foreign private issuers (e.g. ARQQ, LAES,
-POET) were deliberately left out: they file 20-F/40-F rather than 10-K, and
-Slice 3's 10-K ingestion couldn't use them. Review these lists — they are a
-judgement call, and `data/universe/README.md` says how to extend them.
-
-### Reading order
-
-1. `data/themes/ai.yaml` + `data/universe/ai_seed.csv` — compare with
-   `nuclear_energy.yaml`; the shape is identical, only the content differs
-2. `app/scripts/seed_universe.py` — see how one loop seeds all six
-3. `tests/unit/test_theme_configs.py` — config validation as plain tests
-4. `tests/integration/test_screen_endpoint.py` — the parametrized
-   all-themes test
-
-### Concepts introduced
-
-- **`@pytest.mark.parametrize`**: runs one test body once per input row,
-  reported separately — JUnit 5's `@ParameterizedTest` / xUnit's
-  `[Theory]`. Used here so six themes cost one test function, not six.
-- **Data-driven extensibility**: adding a theme is a data change, as the
-  brief required. Notice what is *not* here: no `if theme == "space"`
-  anywhere, no registry class, no enum of themes.
-- **Testing config as code**: a bad CIK or a typo'd column in a CSV would
-  otherwise only surface at seed time. Validating the files in a unit test
-  moves that failure to CI.
-
-### Free-tier limit worth knowing about
-
-Alpha Vantage's free tier is 25 requests/day, and `get_fundamentals` costs
-3 requests per company (overview, balance sheet, cash flow). With the
-`alpha_vantage` provider that means roughly **8 companies per day** — one
-theme of 6-8 names can be screened fresh per day, not all six (≈ 35
-companies ≈ 105 requests). The 24h fundamentals cache means repeat screens
-of the same theme are free, but a first pass across all themes would take
-several days. The default `fixture` provider has no such limit. Also,
-`_load_fundamentals` fires a theme's cache misses concurrently, which can
-exceed the ~1 request/second pace; throttling is not implemented yet.
-
 ## Slice 3 — 10-K ingestion into pgvector + retrieval
 
 ### What was added
@@ -240,8 +86,7 @@ exceed the ~1 request/second pace; throttling is not implemented yet.
   model (`bge-small`) and a deterministic fake for tests.
 - Two tables, `filing` and `filing_chunk` (migration `0003`), with a
   `vector(384)` column and an HNSW index.
-- Two endpoints: `POST /companies/{ticker}/filings/ingest` and
-  `GET /companies/{ticker}/filings/search`. This is the retrieval half of
+- Two endpoints (removed later; ingestion now happens inside the valuation): ingest and search. This is the retrieval half of
   RAG; Slice 4 adds the generation half.
 
 ### Reading order
@@ -306,10 +151,6 @@ exceed the ~1 request/second pace; throttling is not implemented yet.
   customer concentration with regulation and net losses, which diluted its
   match. Smaller chunks would sharpen it; larger ones carry more context.
   `chunk_max_chars` in config controls it (see `docs/YOUR_TURN.md`).
-- **"Active" is derived, not stored.** `Company.is_active` exists in the
-  schema but nothing sets it; ingestion decides activeness from the latest
-  `screen_result` per theme (`screen_repo.is_company_active`), so there is no
-  second flag to drift out of sync.
 - **No overlap between chunks.** Deliberate simplicity; adding it is an
   exercise.
 
@@ -340,8 +181,7 @@ narrative, XBRL for numbers.**
 - `app/services/xbrl_facts.py`: a pure function that picks one filing's
   figures out of the payload.
 - `financial_fact` table (migration `0004`), tied to `filing` (cascade delete).
-- `POST /companies/{ticker}/financials/ingest` and
-  `GET /companies/{ticker}/financials`.
+- Two endpoints (removed later; the valuation now stores the figures): ingest and read.
 
 ### Reading order
 
@@ -487,18 +327,9 @@ now come together into a brief.)
 Retrieval-augmented generation touches Slices 3 and 4. `docs/RAG.md` explains
 it in one place, and the guide page has a seven-chapter version.
 
-What was added to make it measurable:
-
-- `data/eval/`: a synthetic 10-K with deliberate traps, and 15 questions
-  (12 answerable, 3 not).
-- `app/services/retrieval_eval.py`: parse, chunk, embed, rank and score with
-  hit@k, MRR and a random-guess baseline. Pure Python, no database.
-- `app/scripts/eval_retrieval.py`: runs it from the command line.
-- `tests/unit/test_retrieval_eval.py`: checks the eval data matches the
-  document, and checks the scoring maths with hand-made vectors.
-
-Reading order: `docs/RAG.md`, then `app/services/retrieval_eval.py`, then its
-test, then run the script yourself with `--verbose`.
+The evaluation tooling (a synthetic 10-K, the hit@k and MRR scoring, the tuning scripts) was removed on
+2026-12-05 with the rest of the legacy code; `docs/RAG.md` keeps what retrieval does and why. The findings
+below come from it.
 
 Findings worth remembering: smaller chunks ranked the right passage higher on
 this document; searching inside the right Item helped; the real model beat the
@@ -512,10 +343,9 @@ answerable question from an unanswerable one, so there is no score cutoff for
 
 - `python -m app.agent "question"`: a command-line agent. It is a client of the
   API (its own HTTP calls, timeouts and key), not code inside the service.
-- Five tools (`app/agent/tools.py`): `list_themes`, `screen_theme`,
-  `get_company_score`, `ingest_10k`, `generate_brief`. `get_company_score` needed
-  a new endpoint, `GET /companies/{ticker}/score`. `list_themes` was added
-  because the agent must not guess theme slugs. There is no heat-index tool.
+- Tools (`app/agent/tools.py`): at first five (`list_themes`, `screen_theme`,
+  `get_company_score`, `ingest_10k`, `generate_brief`). Today there are two, `get_valuation`
+  and `generate_brief`; the theme tools and `ingest_10k` were removed.
 - `app/agent/api_client.py`: the HTTP client, with the retry and backoff rules.
 - `app/agent/runner.py`: runs LangGraph's `create_agent`, enforces the step
   limit, turns model failures into results, and traces every step.
@@ -705,48 +535,6 @@ A brief built only from a 10-K describes the company as of its last fiscal year 
 - **There is no standalone Q4.** A fiscal year's fourth quarter is not a 10-Q; trailing twelve months covers it implicitly.
 - **Two mutations were tried:** letting trailing twelve months ignore whether the periods join up, and picking the shortest period instead of the longest. Each made the matching test fail.
 
-## Retrieval tuning on a real filing (added after Slice 7)
-
-The brief's passages were weak on a real 10-K, so the retrieval was tuned with evals instead of by feel.
-
-### What was added
-
-- `data/eval/real_leu_questions.yaml`: 17 questions about LEU's real 10-K, each with an answer phrase copied from the filing, split into 9 `tune` and 8 `holdout`.
-- `data/eval/real_leu_brief_queries.yaml`: for each brief section, the passages that belong in it and alternative wordings of its search query.
-- `app/scripts/tune_retrieval.py`: the eval harness for five ablations (chunk size, query prefix, overlap, top-k, query wording). `app/scripts/fetch_filing_html.py` downloads the filing (git-ignored).
-- The harness gained multi-phrase answers, the tune/holdout split, a query prefix option, and a count of answers cut in two by a chunk boundary.
-- `config/brief.yaml`: the business-summary and revenue-drivers queries were rewritten.
-
-### Reading order
-
-1. "Tuning on a real filing" in `docs/RAG.md`.
-2. `app/scripts/tune_retrieval.py`, then the two YAML files it reads.
-3. `app/services/retrieval_eval.py` (`evaluate`, `EvalSummary.where`).
-
-### Concepts introduced
-
-- **Evals**: a scored test of AI behaviour. An **eval set** holds the cases; the **eval harness** runs them and applies **metrics** (hit rate @k, MRR). All of these have entries in the guide's Jargon tab.
-- **Tune / holdout split**: choose settings on one group of questions and check them on the other, so a gain is not just overfitting to the questions you tuned on.
-- **Ablation**: change one factor at a time and compare. Five were run; four changed nothing worth keeping.
-- **Ground truth from the document itself**: the answer phrases come from the filing's text, and the runner refuses to start if any phrase is missing from it.
-- **Generalisation check**: query wordings were chosen and scored on the same passages, so they were then read against a second company's filing before being adopted.
-
-### Things worth knowing
-
-- **A synthetic result can mislead.** On the synthetic filing smaller chunks won and 1,500 was worst. On the real filing 1,500 was as good as any size and 400 was worst. The synthetic document had short, tidy paragraphs; real ones are long and dense.
-- **Most ideas did not help.** The query prefix, overlap and a larger chunk size were measured and not adopted. The change that mattered was the wording of three search queries, and one of them did not hold up on the second company, so it was left alone.
-- **A bias worry that turned out not to matter:** long answer phrases can be cut by a chunk boundary and unfairly penalise small chunks. They were shortened and the numbers did not change; the count of split answers stayed at zero.
-- **Scores are noisy at this size.** 17 questions means one question is 11 to 12 points.
-
-### Closing the last retrieval gap (changes vs. prior year)
-
-- `app/scripts/tune_section.py` and `data/eval/real_changes_section.yaml` test search-query wordings for one brief section across three real filings (LEU, BWXT, SMR), and also test **multi-query retrieval**: run two queries and merge the rankings with **reciprocal rank fusion**.
-- A new metric, **coverage**: how many *different* right answers appear in the top results. Rank alone would have picked a cash-flow-only query, which ranks first but covers one answer of three.
-- Adopted: a **statement-style query** (written the way the filing words a change, with the numbers blanked) and `top_k` 4. On the real LEU brief the passages went from pension paragraphs to the net income and operating cash flow explanations.
-- Merging two queries did not beat the best single query, so it was left out of the app.
-- Honest weakness: on SMR the new wording ranks the right passage first but covers fewer different answers than the old one in the top 4. Its Item 7 is only 24 chunks.
-- A **generalisation check**, again: the wording was chosen using two filings and read against a third; the third showed the weakness above, which is why it is written down.
-
 ## The web page (Slice 8, step 1)
 
 ### What was added
@@ -787,8 +575,8 @@ backend serves and supports it.
 #### Reading order
 1. `app/services/brief_service.py`: `find_stored_brief` uses the same cache key as `generate_brief`, so
    "stored" means exactly "this request would be free". `_from_stored` is shared by both.
-2. `app/services/profile_service.py`: `steps_needed` (what is missing, in order), `build_profile`
-   (runs the steps, then the brief), `estimate_brief_tokens` (the average of earlier briefs).
+2. `profile_service.py` (removed 2026-12-05): it built the missing steps, then the brief. The brief now only
+   reads what the valuation stored.
 3. `app/routers/companies.py`: the three endpoints; `to_brief_response` is now shared.
 4. `tests/integration/test_profile_endpoint.py`: the second request makes no model call, the status
    endpoint costs nothing, a never-screened company is screened first, a rejected one is refused.
