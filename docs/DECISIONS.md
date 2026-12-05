@@ -283,7 +283,7 @@ Asked to decide without asking. Each call, with what it affects.
   run live (the budget allowed one live run, for the valuation). Warning shown on the page: it spends
   tokens and `screen_theme` / `ingest_10k` write to the database. `.env` has `BRIEF_PROVIDER=claude`,
   so asking for a brief spends money.
-- **MCP: none.** Nothing in the project uses the Model Context Protocol; the table of features says so
+- **MCP: none (superseded 2026-12-05: a read-only server now exists, see its entry below).** Nothing in the project uses the Model Context Protocol; the table of features says so
   rather than inventing a role for it.
 - **`VALUATION_AI_PROVIDER=claude` was added to `.env`** (it was unset, so `ai=true` returned 503).
 - **SEC client retries a connection that cannot open** (3 tries, 1 s then 2 s pause), and the compose
@@ -366,6 +366,35 @@ Cause: the reuse rule above required `as_of == today`.
   (30, `config/valuation_ai.yaml`; the owner's choice). All other conditions are unchanged.
 - **Trade-off:** its price is that of the day it was built, so a month-old report shows a month-old
   price and margin of safety. The page shows the stored date; Rebuild forces a fresh build.
+
+### A read-only MCP server (2026-12-05)
+
+Goal: let Claude Desktop (or any MCP client) read the stored valuation reports, as a small server the owner can
+study. Details in `docs/MCP.md`.
+
+- **Read-only, and enforced by construction.** Two tools (`list_valuations`, `get_valuation_report`), one resource
+  (the model config), one prompt. The HTTP client the server uses (`ReadOnlyApi`) has only `get_json`: there is no
+  method that could `POST /valuation-jobs`. A test asserts every request the server makes is a GET. *Why:* a
+  build costs $0.11 to $0.23 and a minute; an assistant must not be able to start one from a loose sentence. A
+  write tool would need, first: a confirmation step the client shows, a spend cap per day, an idempotency rule
+  (asking twice must not build twice), a separate key with only that permission, and an audit log.
+- **Through the API, not the database.** Same reason as the agent: the API owns the rules (the key check, the
+  JSON shape, what "latest" means), and a server reading Postgres would copy them and could drift or bypass them.
+  The server needs only a URL and a key, so it can run on another machine.
+- **Own small HTTP client, not the agent's `StockScoutApi`.** The agent's client imports `app.config`, which needs
+  `DATABASE_URL` and reads `.env`. A server launched by Claude Desktop should need two variables. `ReadOnlyApi`
+  copies the agent's pattern (error kinds, retry only what is safe, key only in a header) in about 60 lines, and
+  drops POST. Cost: some duplicated retry logic.
+- **stdio transport.** The client starts the server as a child process; no port, no network exposure, no server
+  authentication to build. Limit: local, one client. Logs go to stderr because stdout is the protocol.
+- **No paid actions, no model calls.** The server never calls Claude and never triggers a build; "no stored
+  valuation" is an error that says the server cannot build one (the API's own 404 text says to POST a build, so
+  the server rewrites it).
+- **Only existing endpoints (owner's choice, option A).** So: one report per ticker, no ids, no history, and no
+  `model_type` (the report has no structured field for it; parsing prose was rejected). Option B (new read
+  endpoints for ids, history and model type) is a possible next step.
+- **`mcp>=2.3,<3`, with `sse-starlette==3.0.2` pinned** because installing `mcp` upgraded starlette and broke the
+  pinned FastAPI (see `docs/MCP.md`).
 
 ### Planet Labs: two data bugs, and a limit that is not a bug (2026-12-04)
 

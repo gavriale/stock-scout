@@ -21,3 +21,10 @@ sentence-transformers>=3.3,<6
 langchain>=1.4,<2
 langgraph>=1.2,<2
 langchain-anthropic>=1.7,<2
+# The MCP server (app/mcp_server/): read-only tools for Claude Desktop and other MCP clients.
+# mcp 2.x renamed FastMCP to MCPServer; see docs/MCP.md.
+mcp>=2.3,<3
+# mcp needs sse-starlette>=3; its newer releases need starlette>=0.49, but the pinned fastapi needs
+# starlette<0.47 (installing mcp alone upgraded starlette and broke the API). 3.0.2 is the newest that
+# fits next to fastapi. The stdio server does not use SSE. Revisit when fastapi is upgraded.
+sse-starlette==3.0.2
