@@ -1,5 +1,19 @@
 # Stock Scout
 
+## Disclaimer
+
+This is an **educational and portfolio project**, not a financial product.
+
+- **Not investment advice.** Nothing it produces is a recommendation to buy, sell or hold any security. Its
+  reports are research leads built from public filings and market data.
+- **The numbers may be wrong or stale.** Figures come from SEC filings and a price feed that can be incomplete,
+  mis-tagged or out of date; a stored report keeps the price from the day it was built and can be reused for up
+  to 30 days; the optional Claude step writes text that code checks against the numbers but that nobody has
+  reviewed for quality. Verify every figure against the filing.
+- **Use at your own risk.** The software and its output are provided "as is", without warranty of any kind, and
+  the author accepts no liability for decisions made with them. The code is published for viewing only, with
+  all rights reserved (see `LICENSE`).
+
 A valuation report for US-listed stocks, in the spirit of Benjamin Graham's *The Intelligent
 Investor* and Berkshire Hathaway's way of investing. Give it a ticker: it reads SEC's structured
 financial data and the price, and builds a worked solution in eleven steps (history, assumptions,
@@ -18,10 +32,6 @@ The product is three features, each built on the one before it:
 | **Ask** | An agent that answers questions from the stored valuation and the brief, and combines them ("does the 10-K support the growth rate the valuation assumes?"). | A stored valuation (and, for 10-K questions, a stored 10-K). |
 
 A read-only **MCP server** (`app/mcp_server/`) lets Claude Desktop read the stored reports; see `docs/MCP.md`.
-
-> **Not investment advice.** This tool produces research leads from public filings and market
-> data. It does not recommend buying or selling anything, and its output can be wrong or
-> incomplete. Verify every figure against the filing.
 
 It is also a teaching project for a backend engineer learning Python and agentic AI. The guide to
 the code is `docs/LEARNING.md`; every judgment call made while building is logged in

@@ -15,6 +15,7 @@ README = Path("README.md").read_text(encoding="utf-8")
 # Backticked text that starts with one of these is a path inside the repo.
 REPO_PREFIXES = ("app/", "docs/", "config/", "data/", "tests/", "alembic/", ".github/")
 REPO_FILES = {
+    "LICENSE",
     "README.md",
     "requirements.txt",
     "docker-compose.yml",
