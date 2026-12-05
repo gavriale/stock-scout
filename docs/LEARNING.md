@@ -937,6 +937,21 @@ structured data, so it is plain code with no model call.
 - **One clock.** Rows that are compared must be stamped by the same clock. The database's `now()` is the one
   source here; mixing Python's clock with it lost a join in the first version.
 
+## Storing what you already downloaded
+
+- **Do not throw away work you paid for.** The research agent downloaded and embedded a 10-K (about 25 s)
+  every time, then discarded it. Reusing the ingest that already existed made it a stored copy: the second
+  request took 0.5 s. The change was a few lines because the ingest was already a separate, tested service.
+- **A precondition (a gate) belongs to the product it serves.** "Ingest only for screened companies" was true
+  for the old theme screener and wrong for the valuation product. Rules left over from an old product show up
+  as errors the new product's users cannot explain.
+- **Fail open on an optimization.** Storing the 10-K must never stop the report, so a failure there falls back
+  to the old behaviour (read it from memory) and logs a warning.
+- **Create the row when the data needs it.** `ensure_company` adds the company from SEC's list the first time a
+  stored valuation needs its 10-K: a lazy "get or create", like `FirstOrDefault` plus `Add` in EF Core.
+- **Tests must create their own prerequisites.** The brief tests passed by accident because earlier tests left
+  valuation rows behind; `tests/integration/stored_valuations.py` makes each test store the row it needs.
+
 ## The Claude step of the valuation report
 
 - **Three jobs, three different shapes.** Research is an *agent loop* (the model chooses tools over

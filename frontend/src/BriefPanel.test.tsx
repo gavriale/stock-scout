@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
@@ -105,4 +105,39 @@ test("a link to #/brief/LEU builds that brief at once", async () => {
   render(<App />);
 
   expect(await screen.findByText("We depend on a single supplier.")).toBeInTheDocument();
+});
+
+test("the ticker list offers the companies that have a valuation, and a refusal is shown as is", async () => {
+  window.location.hash = "#/brief";
+  routeFetch({
+    "GET /companies": noCompanies,
+    "GET /valuations": () =>
+      reply([
+        {
+          ticker: "NVDA",
+          company_name: "NVIDIA CORP",
+          stored_at: "2026-12-05T08:00:00Z",
+          as_of: "2026-12-05",
+          ai: true,
+          customized: false,
+        },
+      ]),
+    "POST /companies/ZZZ/brief": () =>
+      reply(
+        { error: { message: "No valuation has been built for ZZZ yet. Build its valuation first." } },
+        409,
+      ),
+  });
+  const user = userEvent.setup();
+  render(<App />);
+
+  await waitFor(() =>
+    expect(
+      Array.from(document.querySelectorAll("#brief-tickers option")).map((o) => o.getAttribute("value")),
+    ).toEqual(["NVDA"]),
+  );
+  await user.type(screen.getByLabelText("Ticker"), "zzz");
+  await user.click(screen.getByRole("button", { name: "Build brief" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Build its valuation first.");
 });

@@ -7,7 +7,6 @@ from app.clients.embeddings import EmbeddingProvider
 from app.clients.sec import SecFilingClient
 from app.config import settings
 from app.core.exceptions import (
-    CompanyNotActiveError,
     CompanyNotFoundError,
     EmbeddingModelMismatchError,
     FilingNotFoundError,
@@ -15,7 +14,7 @@ from app.core.exceptions import (
 )
 from app.models.company import Company
 from app.models.filing import Filing
-from app.repositories import company_repo, filing_repo, screen_repo
+from app.repositories import company_repo, filing_repo, valuation_repo
 from app.repositories.filing_repo import ChunkMatch, ChunkToStore
 from app.services.chunker import chunk_text
 from app.services.filing_parser import KEPT_SECTIONS, html_to_text, split_sections
@@ -41,7 +40,34 @@ class SearchResult:
 def _get_company_or_404(db: Session, ticker: str) -> Company:
     company = company_repo.get_by_ticker(db, ticker)
     if company is None:
-        raise CompanyNotFoundError(f"Unknown ticker '{ticker.upper()}' -- is it in the seed lists?")
+        raise CompanyNotFoundError(
+            f"Unknown ticker '{ticker.upper()}': build its valuation first (that adds the company)."
+        )
+    return company
+
+
+async def ensure_company(db: Session, sec_client: SecFilingClient, ticker: str) -> Company:
+    """The company's row. A company that was valued but has no row (the arithmetic-only valuation
+    does not add one) is added from SEC's own ticker list, which is where the valuation found it.
+    A ticker with neither a row nor a stored valuation is unknown here."""
+    company = await run_in_threadpool(company_repo.get_by_ticker, db, ticker)
+    if company is not None:
+        return company
+    if await run_in_threadpool(valuation_repo.latest, db, ticker) is None:
+        raise CompanyNotFoundError(
+            f"Unknown ticker '{ticker.upper()}': build its valuation first (that adds the company)."
+        )
+    listed = await sec_client.resolve_ticker(ticker)
+    if listed is None:
+        raise CompanyNotFoundError(
+            f"Unknown ticker '{ticker.upper()}': SEC has no company listed under it."
+        )
+    return await run_in_threadpool(add_company, db, listed.cik, listed.ticker, listed.name)
+
+
+def add_company(db: Session, cik: str, ticker: str, name: str) -> Company:
+    company = company_repo.upsert_company(db, cik=cik, ticker=ticker.upper(), name=name)
+    db.commit()
     return company
 
 
@@ -59,14 +85,7 @@ async def ingest_latest_10k(
     awaited directly, while DB work and embedding (CPU-bound) go through
     run_in_threadpool so they don't block the event loop.
     """
-    company = await run_in_threadpool(_get_company_or_404, db, ticker)
-
-    # Only companies that passed the screen get the expensive deep dive.
-    if not await run_in_threadpool(screen_repo.is_company_active, db, company.id):
-        raise CompanyNotActiveError(
-            f"{company.ticker} is not 'active' in any theme's latest screen -- "
-            "run POST /themes/{slug}/screen first, and note rejected companies are skipped"
-        )
+    company = await ensure_company(db, sec_client, ticker)
 
     ref = await sec_client.get_latest_10k_ref(company.cik)
 

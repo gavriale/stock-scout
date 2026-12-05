@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from app.clients.embeddings import EmbeddingProvider, get_embedding_provider
 from app.clients.llm import LlmClient, get_llm_client
-from app.clients.market_data import MarketDataProvider, get_market_data_provider
 from app.clients.market_data.prices import PriceProvider, get_price_provider
 from app.clients.sec import SecFilingClient, get_sec_client
 from app.core.exceptions import CompanyNotFoundError, ValuationNotStoredError
@@ -360,12 +359,11 @@ def get_profile(
     can decide before spending anything.
     """
     inspection = profile_service.inspect_for_status(db, ticker)
-    company = inspection.company
     stored = profile_service.find_stored(db, embedder, llm, ticker)
     if stored is not None:
         return ProfileStatus(
-            ticker=company.ticker,
-            name=company.name,
+            ticker=inspection.ticker,
+            name=inspection.name,
             state="stored",
             brief=to_brief_response(stored),
             steps_needed=[],
@@ -375,8 +373,8 @@ def get_profile(
         )
     tokens_in, tokens_out = profile_service.estimate_brief_tokens(db) if llm else (0, 0)
     return ProfileStatus(
-        ticker=company.ticker,
-        name=company.name,
+        ticker=inspection.ticker,
+        name=inspection.name,
         state="missing",
         brief=None,
         steps_needed=profile_service.steps_needed(inspection),
@@ -390,20 +388,18 @@ def get_profile(
 async def build_profile(
     ticker: str,
     db: Session = Depends(get_db),
-    market: MarketDataProvider = Depends(get_market_data_provider),
     sec_client: SecFilingClient = Depends(get_sec_client),
     embedder: EmbeddingProvider = Depends(get_embedding_provider),
     llm: LlmClient | None = Depends(get_llm_client),
 ) -> ProfileBuilt:
-    """Return the company's brief, doing whatever is missing first: screen it, download the 10-K,
-    fetch the figures, write the brief. A valid stored brief comes back immediately (`steps_run`
-    empty, no model call). The only step that costs model tokens is writing the brief.
+    """Return the company's brief, doing whatever is missing first: download the 10-K, fetch the
+    figures, write the brief. A valid stored brief comes back immediately (`steps_run` empty, no
+    model call). The only step that costs model tokens is writing the brief. 409 if the company has
+    no stored valuation: a brief is only offered for a valued company.
 
     The same work as asking the agent to "brief me on X", without the agent's own model calls.
     """
-    result, steps_run = await profile_service.build_profile(
-        db, market, sec_client, embedder, llm, ticker
-    )
+    result, steps_run = await profile_service.build_profile(db, sec_client, embedder, llm, ticker)
     return ProfileBuilt(steps_run=steps_run, brief=to_brief_response(result))
 
 

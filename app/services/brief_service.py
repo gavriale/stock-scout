@@ -8,11 +8,12 @@ from starlette.concurrency import run_in_threadpool
 
 from app.clients.embeddings import EmbeddingProvider
 from app.clients.llm import LlmClient
+from app.core.exceptions import ValuationRequiredError
 from app.models.brief import Brief
 from app.models.company import Company
 from app.models.filing import Filing, FilingChunk
 from app.models.financial_fact import FinancialFact
-from app.repositories import brief_repo, fact_repo, filing_repo
+from app.repositories import brief_repo, fact_repo, filing_repo, valuation_repo
 from app.services import (
     brief_cache,
     brief_llm,
@@ -89,8 +90,15 @@ def _prepare(
     db: Session, embedder: EmbeddingProvider, ticker: str
 ) -> tuple[Company, Filing, list[FinancialFact]]:
     """The cheap lookups every brief needs, including the cache check: the
-    company, its latest searchable filing, and its stored figures.
+    company, its latest searchable filing, and its stored figures. A brief is only offered for a
+    company that has a stored valuation (the valuation is the product; the brief reads the 10-K
+    it stored), so that is checked first.
     """
+    if valuation_repo.latest(db, ticker) is None:
+        raise ValuationRequiredError(
+            f"No valuation has been built for {ticker.upper()} yet: a brief is only available "
+            "for a company that has one. Build its valuation first."
+        )
     company, filing = filing_service.get_searchable_filing(db, embedder, ticker)
     return company, filing, fact_repo.get_for_filing(db, filing.id)
 

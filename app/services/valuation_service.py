@@ -18,13 +18,16 @@ from app.clients.sec import SecFilingClient
 from app.core.exceptions import (
     CompanyNotFoundError,
     FilingNotFoundError,
+    FilingParseError,
     LlmNotConfiguredError,
     UpstreamProviderError,
 )
 from app.models.brief import Brief
+from app.models.company import Company
 from app.models.filing import Filing
 from app.repositories import company_repo, filing_repo, valuation_repo
 from app.schemas.valuation import ReportOut, ValuationRequest
+from app.services import filing_service
 from app.services.ai_cost import CostTracker
 from app.services.config_loader import (
     load_valuation_ai_config,
@@ -283,11 +286,17 @@ async def _build_with_claude(
     if progress is not None:
         progress.start_ai(ai_config.budget_abort_usd)
     embedder = get_embedding_provider()
-    stored = (
-        await run_in_threadpool(_stored_filing, db, company_id, embedder)
-        if db is not None and company_id is not None
-        else None
-    )
+    stored = None
+    if db is not None:
+        if company_id is not None:
+            stored = await run_in_threadpool(_stored_filing, db, company_id, embedder)
+        if stored is None:
+            # The research reads the 10-K, so a 10-K that is not stored is downloaded and STORED
+            # (with its chunks), not just held in memory for this one run: the next report, the
+            # brief and Ask then read the saved copy instead of downloading it again.
+            stored = await _download_and_store(
+                db, sec_client, embedder, ticker, name, cik, company_id
+            )
     user = UserInputs(
         overrides=overrides,
         scenario_overrides={
@@ -343,6 +352,36 @@ async def _cover_from_filing(
     except (FilingNotFoundError, UpstreamProviderError) as exc:
         return None, f"The share count could not be read from the filing ({exc.message})."
     return None, None
+
+
+async def _download_and_store(
+    db: Session,
+    sec_client: SecFilingClient,
+    embedder: EmbeddingProvider,
+    ticker: str,
+    name: str,
+    cik: str,
+    company_id: int | None,
+) -> tuple[Session, Filing] | None:
+    """Download the latest 10-K, store it with its chunks (the same ingest the brief uses), and
+    return it ready to search. A company that is not in the database yet is added first. None if
+    the 10-K could not be fetched or read: the research then reads it from memory, or uses the web
+    only, as before. Storing it must never stop the report."""
+    try:
+        if company_id is None:
+            company = await run_in_threadpool(_add_company, db, cik, ticker, name)
+            company_id = company.id
+        await filing_service.ingest_latest_10k(db, sec_client, embedder, ticker)
+    except (FilingNotFoundError, FilingParseError, UpstreamProviderError) as exc:
+        logger.warning("Could not store the %s 10-K (%s); reading it from memory", ticker, exc)
+        await run_in_threadpool(db.rollback)
+        return None
+    return await run_in_threadpool(_stored_filing, db, company_id, embedder)
+
+
+def _add_company(db: Session, cik: str, ticker: str, name: str) -> Company:
+    # The valuation is still being built, so it is not stored yet and `ensure_company` would refuse.
+    return filing_service.add_company(db, cik, ticker, name)
 
 
 def _stored_filing(

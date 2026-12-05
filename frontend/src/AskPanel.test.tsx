@@ -50,19 +50,46 @@ test("the answer comes with the tools the agent called and their outcome", async
   expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ question: "Which Nuclear Energy names pass?" });
 });
 
-test("an example question fills the box, and a server error is shown", async () => {
+const stored = (ticker: string) => ({
+  ticker,
+  company_name: `${ticker} Corp`,
+  stored_at: "2026-12-05T08:00:00Z",
+  as_of: "2026-12-05",
+  ai: true,
+  customized: false,
+});
+
+test("the suggested questions relate a stored company's 10-K to its valuation, and one fills the box", async () => {
   routeFetch({
     "GET /companies": () => reply([]),
+    "GET /valuations": () => reply([stored("NVDA"), stored("GOOGL")]),
     "POST /agent/ask": () => reply({ error: { message: "ANTHROPIC_API_KEY is not set." } }, 503),
   });
   const user = userEvent.setup();
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Which themes can you screen?" }));
-  expect(screen.getByLabelText("Question")).toHaveValue("Which themes can you screen?");
+  const first = await screen.findByRole("button", {
+    name: "What are the main risks in NVDA's 10-K, and does its valuation account for them?",
+  });
+  expect(
+    screen.getByRole("button", { name: "Does GOOGL's 10-K support the growth rate its valuation assumes?" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/themes/i)).not.toBeInTheDocument(); // nothing from the old screener
+  await user.click(first);
+  expect(screen.getByLabelText("Question")).toHaveValue(
+    "What are the main risks in NVDA's 10-K, and does its valuation account for them?",
+  );
   await user.click(screen.getByRole("button", { name: "Ask" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("ANTHROPIC_API_KEY");
+});
+
+test("with no stored valuation there are no suggestions, and the page says why", async () => {
+  routeFetch({ "GET /companies": () => reply([]), "GET /valuations": () => reply([]) });
+  render(<App />);
+
+  expect(await screen.findByText(/need a stored valuation/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /10-K/ })).not.toBeInTheDocument();
 });
 
 test("the model's Markdown is shown as bold text and a list, not as raw asterisks", async () => {

@@ -52,7 +52,7 @@ function Section({ section }: { section: BriefSection }) {
 }
 
 export default function BriefPage({ initialTicker }: { initialTicker?: string }) {
-  const { apiKey, companies } = useSession();
+  const { apiKey, valuations } = useSession();
   const [ticker, setTicker] = useState(initialTicker ?? "");
   const [view, setView] = useState<View>({ kind: "idle" });
   const key = apiKey.trim();
@@ -99,7 +99,8 @@ export default function BriefPage({ initialTicker }: { initialTicker?: string })
         <h1>Brief</h1>
       </div>
       <p className="lead muted">
-        A cited summary of the company's latest 10-K. Each section finds its passages by retrieval
+        A cited summary of a company's latest 10-K, for companies that have a stored valuation (build
+        one on the <a href={links.valuation}>Valuation</a> page first). Each section finds its passages by retrieval
         (a vector search over embedded chunks, or a keyword search for revenue drivers), and every
         statement carries a citation: the 10-K passage or the XBRL figure it came from. A section the
         filing cannot support says so. By default no model is called. Research lead, not investment
@@ -117,14 +118,14 @@ export default function BriefPage({ initialTicker }: { initialTicker?: string })
           aria-label="Ticker"
           list="brief-tickers"
           autoComplete="off"
-          placeholder="Ticker, for example LEU"
+          placeholder="Ticker of a valued company"
           value={ticker}
           onChange={(e) => setTicker(e.target.value)}
         />
         <datalist id="brief-tickers">
-          {companies.map((c) => (
-            <option key={c.ticker} value={c.ticker}>
-              {c.name}
+          {valuations.map((v) => (
+            <option key={v.ticker} value={v.ticker}>
+              {v.company_name}
             </option>
           ))}
         </datalist>

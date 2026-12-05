@@ -32,6 +32,14 @@ class CompanyNotActiveError(AppError):
     status_code = 409
 
 
+class ValuationRequiredError(AppError):
+    """A brief is only offered for a company that has a stored valuation: the valuation is the
+    product, and the brief reads the 10-K it stored. 409 Conflict: the request is fine, the
+    company's current state (no valuation yet) does not allow it."""
+
+    status_code = 409
+
+
 class FilingNotFoundError(AppError):
     status_code = 404
 

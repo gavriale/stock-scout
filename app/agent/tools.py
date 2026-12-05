@@ -338,8 +338,8 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
             description=(
                 "Download, parse and store a company's latest 10-K and its financial "
                 "figures from SEC. Required before generate_brief. Only works for "
-                "'active' companies. Safe to call again: a stored filing is not "
-                "downloaded twice."
+                "companies that have a stored valuation (call get_valuation first). "
+                "Safe to call again: a stored filing is not downloaded twice."
             ),
             args_schema=TickerInput,
         ),
@@ -351,7 +351,8 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
                 "value per share (bear, base, bull), margin of safety, moat, Graham's test. "
                 "Returns the newest stored valuation with its date (stored_at, as_of): say how "
                 "old it is, because the price moves. If none is stored it builds the "
-                "arithmetic-only one (free). Works for any SEC-listed ticker. Report what it "
+                "arithmetic-only one (free). Works for any SEC-listed ticker. Having a "
+                "valuation is what allows a brief of the company's 10-K. Report what it "
                 "says; never recompute or invent a number."
             ),
             args_schema=TickerInput,
@@ -362,8 +363,8 @@ def build_tools(api: StockScoutApi, trace: Trace, max_chars: int) -> list[BaseTo
             description=(
                 "Build a cited research brief for a company from its stored 10-K: "
                 "business summary, revenue drivers, key risks, balance-sheet health, "
-                "changes vs. prior year. Needs ingest_10k to have run. Every statement "
-                "carries its citation."
+                "changes vs. prior year. Needs a stored valuation and ingest_10k to have "
+                "run. Every statement carries its citation."
             ),
             args_schema=TickerInput,
         ),

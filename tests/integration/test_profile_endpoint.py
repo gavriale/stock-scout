@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
+from tests.integration.stored_valuations import remove_valuations, store_valuations
 
 from app.clients.embeddings import get_embedding_provider
 from app.clients.embeddings.fake import FakeEmbeddingProvider
@@ -15,7 +16,6 @@ from app.config import settings
 from app.db.base import SessionLocal
 from app.main import app
 from app.models.filing import Filing
-from app.models.screen import ScreenResult
 from app.repositories import company_repo
 from app.scripts.seed_universe import seed_all
 
@@ -34,11 +34,13 @@ def screened_tickers() -> Iterator[dict[str, list[str]]]:
         "rejected": [r["ticker"] for r in results if r["status"] == "rejected"],
     }
     _delete_filings_for(tickers["active"])
+    store_valuations(tickers["active"] + tickers["rejected"])  # a brief needs a valuation
     app.dependency_overrides[get_sec_client] = FixtureSecClient
     app.dependency_overrides[get_embedding_provider] = FakeEmbeddingProvider
     yield tickers
     app.dependency_overrides.clear()
     _delete_filings_for(tickers["active"])
+    remove_valuations(tickers["active"] + tickers["rejected"])
 
 
 @pytest.fixture(autouse=True)
@@ -88,7 +90,7 @@ def test_nothing_stored_says_what_a_build_would_do_and_what_it_costs(
 
     assert body["state"] == "missing"
     assert body["brief"] is None
-    assert codes(body["steps_needed"]) == ["filing", "financials", "brief"]  # already screened
+    assert codes(body["steps_needed"]) == ["filing", "financials", "brief"]
     assert body["estimated_input_tokens"] > 0 and body["estimated_output_tokens"] > 0
     assert body["generator"] == "fake"
 
@@ -144,29 +146,26 @@ def test_once_stored_the_status_returns_the_brief_itself_with_nothing_left_to_do
     assert len(llm.calls) == calls
 
 
-def test_a_company_that_was_never_screened_is_screened_first(
+def test_a_company_without_a_valuation_gets_no_brief_and_a_clear_reason(
     screened_tickers: dict[str, list[str]],
 ) -> None:
     shared_llm()
     ticker = screened_tickers["active"][0]
-    db = SessionLocal()
+    remove_valuations([ticker])
     try:
-        company = company_repo.get_by_ticker(db, ticker)
-        assert company is not None
-        db.execute(delete(ScreenResult).where(ScreenResult.company_id == company.id))
-        db.commit()
+        asked = status(ticker)
+        built = build(ticker)
     finally:
-        db.close()
+        store_valuations([ticker])
 
-    needed = codes(status(ticker).json()["steps_needed"])
-    built = build(ticker)
+    for response in (asked, built):
+        assert response.status_code == 409
+        error = response.json()["error"]
+        assert error["type"] == "ValuationRequiredError"
+        assert "Build its valuation first" in error["message"]
 
-    assert needed == ["screen", "filing", "financials", "brief"]
-    assert built.status_code == 200
-    assert codes(built.json()["steps_run"]) == ["screen", "filing", "financials", "brief"]
 
-
-def test_a_company_that_fails_the_screen_gets_no_brief_and_a_clear_reason(
+def test_a_company_that_was_rejected_by_the_old_screen_still_gets_a_brief_if_it_has_a_valuation(
     screened_tickers: dict[str, list[str]],
 ) -> None:
     if not screened_tickers["rejected"]:
@@ -175,8 +174,40 @@ def test_a_company_that_fails_the_screen_gets_no_brief_and_a_clear_reason(
 
     response = build(screened_tickers["rejected"][0])
 
-    assert response.status_code == 409
-    assert "did not pass the screen" in response.json()["error"]["message"]
+    assert response.status_code == 200  # the screen is not consulted any more
+    assert codes(response.json()["steps_run"]) == ["filing", "financials", "brief"]
+
+
+class ListedSecClient(FixtureSecClient):
+    """The offline client plus SEC's ticker list, for a company that is not in the database."""
+
+    async def resolve_ticker(self, ticker: str):  # type: ignore[no-untyped-def]
+        from app.clients.sec import TickerRef
+
+        if ticker.upper() == "ZZTEST":
+            return TickerRef(cik="0000000999", ticker="ZZTEST", name="Zed Test Corp")
+        return None
+
+
+def test_a_valued_company_that_is_not_in_the_database_is_added_from_sec_then_briefed() -> None:
+    shared_llm()
+    store_valuations(["ZZTEST"])
+    app.dependency_overrides[get_sec_client] = ListedSecClient
+    try:
+        before = status("ZZTEST").json()  # free: nothing is added by asking
+        built = build("ZZTEST")
+    finally:
+        remove_valuations(["ZZTEST"])
+        _delete_filings_for(["ZZTEST"])
+        app.dependency_overrides[get_sec_client] = FixtureSecClient
+
+    assert before["name"] == "ZZTEST Test Co"  # the name comes from the stored valuation
+    assert codes(before["steps_needed"]) == ["filing", "financials", "brief"]
+    assert built.status_code == 200
+    assert codes(built.json()["steps_run"]) == ["filing", "financials", "brief"]
+    with SessionLocal() as db:
+        company = company_repo.get_by_ticker(db, "ZZTEST")
+        assert company is not None and company.cik == "0000000999"
 
 
 def test_without_a_model_the_brief_is_extractive_free_and_never_stored(
@@ -212,9 +243,9 @@ def test_the_company_list_marks_which_briefs_are_already_stored(
     assert len(rows) >= len(screened_tickers["active"])
 
 
-def test_an_unknown_ticker_is_a_404_not_a_build() -> None:
-    assert status("NOPE").status_code == 404
-    assert build("NOPE").status_code == 404
+def test_an_unknown_ticker_has_no_valuation_so_it_is_not_built() -> None:
+    assert status("NOPE").status_code == 409
+    assert build("NOPE").status_code == 409
 
 
 def test_the_profile_endpoints_need_the_api_key(screened_tickers: dict[str, list[str]]) -> None:

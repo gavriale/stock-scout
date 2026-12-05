@@ -6,7 +6,7 @@ from app.schemas.brief import BriefResponse
 
 
 class ProfileStep(BaseModel):
-    code: Literal["screen", "filing", "financials", "brief"]
+    code: Literal["filing", "financials", "brief"]
     text: str  # one sentence a person can read: what this step does
 
 

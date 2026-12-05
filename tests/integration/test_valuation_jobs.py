@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from tests.integration.test_history_endpoint import RichFactsSecClient
 
 from app.clients.embeddings import get_embedding_provider
@@ -18,6 +18,8 @@ from app.clients.sec.fixture import FixtureSecClient
 from app.config import settings
 from app.db.base import SessionLocal
 from app.main import app
+from app.models.company import Company
+from app.models.filing import Filing
 from app.models.valuation_record import ValuationRecord
 from app.repositories import company_repo, filing_repo
 from app.scripts.seed_universe import seed_all
@@ -214,3 +216,83 @@ def test_a_plain_stored_report_cannot_stand_in_for_the_ai_analysis_but_not_the_r
 
         no_ai_needed = _start(client, ai=False)
         assert no_ai_needed["reused"] is True  # the stored AI report has everything a plain one has
+
+
+def _stored_10k(ticker: str) -> tuple[int, int]:
+    """(filings stored, chunks stored) for the ticker."""
+    with SessionLocal() as db:
+        company = company_repo.get_by_ticker(db, ticker)
+        if company is None:
+            return 0, 0
+        filings = list(db.execute(select(Filing).where(Filing.company_id == company.id)).scalars())
+        chunks = sum(filing_repo.count_chunks(db, f.id) for f in filings)
+        return len(filings), chunks
+
+
+def test_the_10k_the_research_downloads_is_stored_not_only_held_in_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "valuation_ai_provider", "fake")
+    app.dependency_overrides[get_sec_client] = RichFactsSecClient
+    with SessionLocal() as db:  # LEU is a seeded company with no stored filing
+        company = company_repo.get_by_ticker(db, "LEU")
+        assert company is not None
+        db.execute(delete(Filing).where(Filing.company_id == company.id))
+        db.commit()
+    assert _stored_10k("LEU") == (0, 0)
+
+    with TestClient(app) as client:
+        job = _wait(client, _start(client)["id"])
+
+    assert job["status"] == "done", job["error"]
+    filings, chunks = _stored_10k("LEU")
+    assert filings == 1 and chunks > 0  # saved with its chunks, like an ingest
+    notes = job["report"]["notes"]
+    assert any("10-K passages searched" in n and "the stored copy" in n for n in notes)
+    assert not any("downloaded and indexed in memory" in n for n in notes)
+
+
+class UnseededSecClient(RichFactsSecClient):
+    """SEC's ticker list knows a company the database has never seen."""
+
+    async def resolve_ticker(self, ticker: str):  # type: ignore[no-untyped-def]
+        from app.clients.sec import TickerRef
+
+        if ticker.upper() == "ZZTEST":
+            return TickerRef(cik="0000000999", ticker="ZZTEST", name="Zed Test Corp")
+        return None
+
+
+def test_a_company_not_in_the_database_is_added_and_its_10k_stored_by_the_valuation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "valuation_ai_provider", "fake")
+    app.dependency_overrides[get_sec_client] = UnseededSecClient
+    assert _stored_10k("ZZTEST") == (0, 0)
+    try:
+        with TestClient(app) as client:
+            job = _wait(client, _start(client, ticker="ZZTEST")["id"])
+
+        assert job["status"] == "done", job["error"]
+        with SessionLocal() as db:
+            company = company_repo.get_by_ticker(db, "ZZTEST")
+            assert company is not None and company.name == "Zed Test Corp"
+        assert _stored_10k("ZZTEST")[0] == 1
+    finally:  # the other tests count on the seeded companies only
+        with SessionLocal() as db:
+            company = company_repo.get_by_ticker(db, "ZZTEST")
+            if company is not None:
+                db.execute(delete(Filing).where(Filing.company_id == company.id))
+                db.execute(delete(Company).where(Company.id == company.id))
+                db.commit()
+
+
+def test_a_valuation_without_the_claude_step_downloads_no_10k_so_stores_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app.dependency_overrides[get_sec_client] = UnseededSecClient
+    with TestClient(app) as client:
+        job = _wait(client, _start(client, ticker="ZZTEST", ai=False)["id"])
+
+    assert job["status"] == "done", job["error"]
+    assert _stored_10k("ZZTEST") == (0, 0)  # the arithmetic report reads the SEC figures only

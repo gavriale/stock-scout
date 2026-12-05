@@ -94,7 +94,9 @@ def test_ingesting_again_uses_the_cache(universe: Universe) -> None:
     assert second["sections_found"] == first["sections_found"]
 
 
-def test_rejected_company_is_not_ingested(universe: Universe) -> None:
+def test_any_known_company_can_be_ingested_whatever_the_old_screen_said(
+    universe: Universe,
+) -> None:
     if not universe.rejected:
         pytest.skip("no rejected company under the current scoring config")
 
@@ -102,8 +104,7 @@ def test_rejected_company_is_not_ingested(universe: Universe) -> None:
         f"/companies/{universe.rejected[0]}/filings/ingest", headers=AUTH_HEADERS
     )
 
-    assert response.status_code == 409
-    assert response.json()["error"]["type"] == "CompanyNotActiveError"
+    assert response.status_code == 200 and response.json()["chunk_count"] > 0
 
 
 def test_unknown_ticker_returns_404() -> None:

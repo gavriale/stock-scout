@@ -31,6 +31,7 @@ def test_the_case_file_is_valid_and_uses_only_real_tool_names() -> None:
         "get_company_score",
         "ingest_10k",
         "generate_brief",
+        "get_valuation",
     }
 
     assert len(parsed.cases) >= 5

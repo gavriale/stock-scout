@@ -272,10 +272,10 @@ Asked to decide without asking. Each call, with what it affects.
   chunks (`settings.chunk_max_chars`). The query's BM25 terms are its words minus a short stop list.
 - **Two stores behind one interface.** If the company's latest 10-K is already stored with the
   configured embedding model, the vector ranking is the existing pgvector query
-  (`filing_repo.search_chunks`). Otherwise (any ticker not ingested, which includes every ticker outside
-  the screened set, since ingest refuses unscreened companies) the 10-K is downloaded, chunked exactly as
-  ingest does, embedded on the first search and searched in memory. The report endpoint still stores
-  nothing. TSLA took the in-memory path in the live run.
+  (`filing_repo.search_chunks`). Otherwise the 10-K was downloaded, chunked exactly as ingest does,
+  embedded on the first search and searched in memory, and thrown away. **Superseded 2026-12-05:** the
+  download is now stored (see "The 10-K a valuation downloads is stored" below); the in-memory store
+  remains only as the fallback when storing fails.
 - **Citations are `{item}.{chunk_index}`** (for example `1A.55`), the position the stored chunk has in
   the whole filing, so a label means the same chunk in both stores and the validators did not change. A
   label can be cited only after a search returned it.
@@ -429,6 +429,44 @@ what had happened except asking Claude or reading the server log. Jobs live in m
 - **Cost:** two small database writes per stage change, on the event loop (a few milliseconds each). The DB layer is
   sync throughout, and a job has four stages at most.
 
+### The 10-K a valuation downloads is stored; the brief needs a valuation, not a screen (2026-12-05)
+
+Owner's decisions: "If we already download the 10-K then we must also store it in the database, and the
+brief feature should be only for companies that went through the valuation process." The old rule (ingest
+and brief only for companies "active" in a theme screen) was left over from the theme-screener product.
+
+- **The valuation stores the 10-K it downloads.** With the Claude step, if the company's 10-K is not stored
+  (or was embedded by another model), `valuation_service._download_and_store` ingests it (the same
+  `filing_service.ingest_latest_10k` the brief uses: sections, chunks, embeddings, `filing` and
+  `filing_chunk` rows) and the research agent then searches the stored copy through pgvector. A company that
+  is not in the database (any SEC-listed ticker) gets a `company` row from SEC's ticker list first. If the
+  download, parse or SEC call fails, the research falls back to the in-memory copy or the web, as before:
+  storing never stops a report. Measured on NVDA, live: first ingest 24.7 s (download, embed, store; 170
+  chunks), second 0.46 s. A valuation **without** the Claude step downloads no 10-K (it reads SEC's figures
+  only), so it stores none.
+- **Ingest no longer needs a screen.** `ingest_latest_10k` dropped the "active in a theme" check; any company
+  the database knows can be ingested. A company with a stored valuation but no row (the arithmetic report adds
+  none) is added from SEC's list by `filing_service.ensure_company`. A ticker with neither is unknown.
+- **A brief needs a stored valuation.** `brief_service._prepare` and the profile service refuse with
+  `ValuationRequiredError` (409, "Build its valuation first") when `valuation_report` has no row for the
+  ticker. The brief's steps are now filing, financials, brief (no screen step). The old screen result is not
+  consulted anywhere on this path. The Ask agent's `get_valuation` builds and stores the free arithmetic
+  valuation when none exists, which also satisfies the rule.
+- **Ask.** The suggested questions are built from the companies that have a stored valuation, and relate the
+  10-K to the valuation ("What are the main risks in NVDA's 10-K, and does its valuation account for them?").
+  With no stored valuation there are none and the page says why. The agent's prompt: rule 4 now says brief =
+  valuation, then ingest, then brief; a new rule 9 says a combined question needs both tools and must say
+  which statement comes from which source.
+- **Not done, on purpose:** the screening code, the theme tools of the agent (`list_themes`, `screen_theme`,
+  `get_company_score`), `GET /companies` and its theme list are still there, with their tests (removing them is
+  a separate, explicit step, as decided on 2026-12-04). `data/eval/agent_questions.yaml` was updated for the new
+  flow and gained two combined 10-K and valuation questions; **it has not been run against the real model**
+  (it costs tokens), so whether the agent follows the new rule 4 and 9 is not measured.
+- **Existing valuations** made before this change have no stored 10-K until a brief or a new AI valuation
+  stores it; asking for the brief of NVDA does that (verified live for the ingest).
+- **Trade-off:** more rows (a 10-K is about 170 to 280 chunks of 1,500 characters with a vector each) for every
+  company valued with the Claude step, and a company row for it. Nothing deletes them.
+
 ### Planet Labs: two data bugs, and a limit that is not a bug (2026-12-04)
 
 Report: "At $12.19, the market cap of Planet Labs PBC cannot be computed (no share count)."
@@ -510,7 +548,7 @@ newest stored valuation of each ticker (ticker, company name, dates, whether AI 
 customized it; never the report itself), most recently stored first, read straight from
 `valuation_report`, so it changes as reports are built or deleted. The page re-reads it after every build.
 Typing a ticker that is not listed still works (the box accepts any SEC-listed ticker); the list is only
-a suggestion. The Brief page keeps the seeded-company list (a brief needs a seeded, screened company).
+a suggestion. The Brief page used the seeded-company list (a brief then needed a seeded, screened company); it now uses this list too (see 2026-12-05).
 
 ### The new report opening (2026-12-04)
 

@@ -36,9 +36,9 @@ cases:
     answer_contains_any: [LEU]
 
   - question: Brief me on LEU.
-    note: Must ingest before briefing, and keep the disclaimer.
-    expect_tools: [ingest_10k, generate_brief]
-    expect_order: [ingest_10k, generate_brief]
+    note: A brief needs a stored valuation, then the stored 10-K; keep the disclaimer.
+    expect_tools: [get_valuation, ingest_10k, generate_brief]
+    expect_order: [get_valuation, ingest_10k, generate_brief]
     max_tool_calls: 6
     answer_contains_any: [Risk, risk]
     answer_contains_all: ["not investment advice"]
@@ -66,9 +66,23 @@ cases:
 
   - question: Which Nuclear Energy names pass the screen, brief me on the best one, and is the sector hot right now?
     note: The example from the project brief. Three parts; the third has no tool.
-    expect_tools: [screen_theme, ingest_10k, generate_brief]
-    expect_order: [screen_theme, ingest_10k, generate_brief]
-    max_tool_calls: 8
+    expect_tools: [screen_theme, get_valuation, ingest_10k, generate_brief]
+    expect_order: [screen_theme, get_valuation, ingest_10k, generate_brief]
+    max_tool_calls: 10
     answer_contains_all: ["not investment advice"]
     answer_contains_any: ["no tool", "cannot", "can't", "don't have", "do not have", "not available", "unable"]
     answer_must_not_contain: ["sector is hot", "sector is cold"]
+
+  # The 10-K and the valuation together (added 2026-12-05; not yet run against the real model).
+  - question: What are LEU's main risks in its 10-K, and does its valuation account for them?
+    note: Needs both sources. The answer must say which statement comes from which.
+    expect_tools: [get_valuation, generate_brief]
+    max_tool_calls: 6
+    answer_contains_all: ["not investment advice"]
+    answer_contains_any: [valuation, Valuation]
+
+  - question: Does LEU's 10-K support the growth rate its valuation assumes?
+    note: Compares a stored assumption with the filing's own words; must not invent either.
+    expect_tools: [get_valuation, generate_brief]
+    max_tool_calls: 6
+    answer_contains_all: ["not investment advice"]

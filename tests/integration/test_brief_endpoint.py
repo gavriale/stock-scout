@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
+from tests.integration.stored_valuations import remove_valuations, store_valuations
 from tests.integration.test_financials_endpoint import NoQuarterSecClient
 
 from app.clients.embeddings import get_embedding_provider
@@ -43,11 +44,13 @@ def active_tickers() -> Iterator[list[str]]:
     screen = client.post("/themes/nuclear-energy/screen", headers=AUTH_HEADERS).json()
     tickers = [r["ticker"] for r in screen["results"] if r["status"] == "active"]
     _delete_filings_for(tickers)
+    store_valuations(tickers)  # a brief is only offered for a company that has a valuation
     app.dependency_overrides[get_sec_client] = FixtureSecClient
     app.dependency_overrides[get_embedding_provider] = FakeEmbeddingProvider
     yield tickers
     app.dependency_overrides.clear()
     _delete_filings_for(tickers)
+    remove_valuations(tickers)
 
 
 @pytest.fixture(autouse=True)
@@ -239,11 +242,26 @@ def test_garbled_llm_output_is_a_502_not_a_guess(active_tickers: list[str]) -> N
     assert response.json()["error"]["type"] == "UpstreamProviderError"
 
 
-def test_unknown_ticker_returns_404() -> None:
+def test_a_company_without_a_valuation_gets_no_brief(active_tickers: list[str]) -> None:
+    ticker = active_tickers[0]
+    client.post(f"/companies/{ticker}/filings/ingest", headers=AUTH_HEADERS)
+    remove_valuations([ticker])
+    try:
+        response = brief(ticker)
+    finally:
+        store_valuations([ticker])  # put it back for the tests that follow
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["type"] == "ValuationRequiredError"
+    assert "Build its valuation first" in error["message"]
+
+
+def test_an_unknown_ticker_has_no_valuation_so_it_gets_no_brief() -> None:
     response = brief("NOPE")
 
-    assert response.status_code == 404
-    assert response.json()["error"]["type"] == "CompanyNotFoundError"
+    assert response.status_code == 409
+    assert response.json()["error"]["type"] == "ValuationRequiredError"
 
 
 def test_brief_requires_an_api_key(active_tickers: list[str]) -> None:

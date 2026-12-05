@@ -6,6 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
+from tests.integration.stored_valuations import remove_valuations, store_valuations
 from tests.unit.agent_fakes import ScriptedChatModel, say, tool_call
 
 from app.agent.api_client import StockScoutApi
@@ -93,31 +94,27 @@ def real_app_api() -> StockScoutApi:
     )
 
 
-def test_agent_screens_ingests_and_briefs_through_the_real_service(
+def test_agent_ingests_and_briefs_a_valued_company_through_the_real_service(
     active_tickers: list[str],
 ) -> None:
     ticker = active_tickers[0]
     _delete_filings_for([ticker])
+    store_valuations([ticker])  # a brief is only offered for a company that has a valuation
     model = ScriptedChatModel(
         script=[
-            tool_call("list_themes"),
-            tool_call("screen_theme", theme_slug="nuclear-energy"),
-            tool_call("get_company_score", ticker=ticker),
             tool_call("ingest_10k", ticker=ticker),
             tool_call("generate_brief", ticker=ticker),
-            say(
-                f"{ticker} passes and here is its brief. Research lead only, not investment advice."
-            ),
+            say(f"Here is the brief of {ticker}. Research lead only, not investment advice."),
         ]
     )
 
-    result = asyncio.run(run_agent(f"Brief me on {ticker}", model=model, api=real_app_api()))
+    try:
+        result = asyncio.run(run_agent(f"Brief me on {ticker}", model=model, api=real_app_api()))
+    finally:
+        remove_valuations([ticker])
 
     assert result.status == "ok"
     assert [(c.name, c.ok) for c in result.tool_calls] == [
-        ("list_themes", True),
-        ("screen_theme", True),
-        ("get_company_score", True),
         ("ingest_10k", True),
         ("generate_brief", True),
     ]
@@ -152,3 +149,24 @@ def test_agent_surfaces_the_services_refusal_for_an_unknown_company() -> None:
     assert result.status == "ok"
     assert result.tool_calls[0].ok is False
     assert "Unknown ticker 'NOPE'" in result.answer
+
+
+def test_agent_passes_on_the_refusal_to_brief_a_company_with_no_valuation(
+    active_tickers: list[str],
+) -> None:
+    ticker = active_tickers[0]
+    remove_valuations([ticker])
+    model = ScriptedChatModel(
+        script=[
+            tool_call("generate_brief", ticker=ticker),
+            lambda messages: say(
+                "No brief: " + json.loads(str(messages[-1].content))["error"]["message"]
+            ),
+        ]
+    )
+
+    result = asyncio.run(run_agent(f"Brief me on {ticker}", model=model, api=real_app_api()))
+
+    assert result.status == "ok"
+    assert result.tool_calls[0].ok is False
+    assert "Build its valuation first" in result.answer

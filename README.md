@@ -238,10 +238,13 @@ key in Settings once; it is kept in your browser.
   **Rebuild with AI** button. A link such as `#/valuation/TSLA` builds without the AI, so following
   a link never spends money. Optional price and assumption overrides go in a collapsed box; the
   report downloads as Markdown.
-- **Brief.** A cited summary of a company's latest 10-K (for the seeded, screened companies). If no
-  10-K is stored the page offers to fetch it.
+- **Brief.** A cited summary of a company's latest 10-K, **only for a company that has a stored
+  valuation** (build it on the Valuation page first; the ticker list offers those companies). If the
+  10-K is not stored the page offers to fetch it.
 - **Ask.** The tool-calling agent: it answers from the API, including the stored valuation
-  (`get_valuation`), and lists the tools it called. It spends model tokens on every question.
+  (`get_valuation`) and a cited brief of the stored 10-K, and lists the tools it called. The suggested
+  questions relate a valued company's 10-K to its valuation (they appear once a valuation exists). It
+  spends model tokens on every question.
 
 The page is in `frontend/` (React + TypeScript + Vite), and `docs/FRONTEND.md` explains how it fits
 together. While working on it, `cd frontend && npm install && npm run dev` serves it on port 5173
@@ -272,7 +275,7 @@ level; the report says which rule switched it. Everything after the projection i
 1. A **research agent**, a plain loop written for this project (not a framework), with hard limits
    in code: 12 model calls, 8 web searches, abort past $2.00. It reads the numbers code computed,
    **searches the 10-K** with hybrid retrieval (vector ranking fused with keyword ranking, through
-   pgvector when the filing is stored, in memory otherwise), can search the web, and submits a
+   pgvector: a 10-K that is not stored yet is downloaded and stored first), can search the web, and submits a
    structured answer that code validates (known assumption ids, citations only to passages it was
    actually shown).
 2. An **assumptions** call: the model may adjust the rule defaults and set the bear and bull
