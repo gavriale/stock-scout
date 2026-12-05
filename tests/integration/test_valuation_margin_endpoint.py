@@ -6,13 +6,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.integration.seed import seed_all
 from tests.integration.test_history_endpoint import RichFactsSecClient
 from tests.unit.test_valuation_margin import loss_maker
 
 from app.clients.sec import get_sec_client
 from app.config import settings
 from app.main import app
-from app.scripts.seed_universe import seed_all
 from app.services.config_loader import load_valuation_ai_config
 
 client = TestClient(app)

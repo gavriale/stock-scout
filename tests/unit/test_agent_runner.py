@@ -12,14 +12,14 @@ from tests.unit.agent_fakes import ScriptedChatModel, say, tool_call
 from app.agent.api_client import StockScoutApi
 from app.agent.runner import AgentResult, run_agent
 
-THEMES = {"items": [{"id": 1, "slug": "nuclear-energy", "name": "Nuclear Energy"}], "total": 1}
-SCREEN = {
-    "theme": "Nuclear Energy",
-    "cutoff": 50,
-    "results": [
-        {"ticker": "LEU", "name": "Centrus", "score": 71.0, "status": "active", "reasons": []}
-    ],
+STORED = {
+    "stored_at": "2026-12-04T10:00:00Z",
+    "as_of": "2026-12-04",
+    "ai": True,
+    "customized": False,
+    "report": {"ticker": "LEU", "steps": [], "notes": []},
 }
+BRIEF = {"ticker": "LEU", "sections": []}
 
 
 def make_api(handler: Any) -> StockScoutApi:
@@ -36,10 +36,10 @@ def make_api(handler: Any) -> StockScoutApi:
 
 
 def service(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/themes":
-        return httpx.Response(200, json=THEMES)
-    if request.url.path.endswith("/screen"):
-        return httpx.Response(200, json=SCREEN)
+    if request.url.path.endswith("/valuation/latest"):
+        return httpx.Response(200, json=STORED)
+    if request.url.path.endswith("/brief"):
+        return httpx.Response(200, json=BRIEF)
     return httpx.Response(404, json={"error": {"type": "NotFound", "message": "no such route"}})
 
 
@@ -54,23 +54,23 @@ def last_tool_text(messages: list[BaseMessage]) -> str:
 def test_the_model_calls_tools_in_a_loop_and_then_answers() -> None:
     model = ScriptedChatModel(
         script=[
-            tool_call("list_themes"),
-            tool_call("screen_theme", theme_slug="nuclear-energy"),
-            say("LEU passes the screen."),
+            tool_call("get_valuation", ticker="LEU"),
+            tool_call("generate_brief", ticker="LEU"),
+            say("LEU has a stored valuation and a brief."),
         ]
     )
 
     result = run(model)
 
     assert result.status == "ok"
-    assert result.answer == "LEU passes the screen."
+    assert result.answer == "LEU has a stored valuation and a brief."
     assert [(c.name, c.ok) for c in result.tool_calls] == [
-        ("list_themes", True),
-        ("screen_theme", True),
+        ("get_valuation", True),
+        ("generate_brief", True),
     ]
     assert result.model_calls == 3
     # The model's second turn was shown the first tool's result.
-    assert '"nuclear-energy"' in last_tool_text(model.seen[1])
+    assert '"stored"' in last_tool_text(model.seen[1])
 
 
 def test_a_failed_tool_is_shown_to_the_model_as_a_failure_and_the_run_still_ends_cleanly() -> None:
@@ -87,7 +87,7 @@ def test_a_failed_tool_is_shown_to_the_model_as_a_failure_and_the_run_still_ends
         )
 
     model = ScriptedChatModel(
-        script=[tool_call("ingest_10k", ticker="LEU"), answer_from_what_the_tool_said]
+        script=[tool_call("generate_brief", ticker="LEU"), answer_from_what_the_tool_said]
     )
 
     result = run(model, broken)
@@ -98,7 +98,9 @@ def test_a_failed_tool_is_shown_to_the_model_as_a_failure_and_the_run_still_ends
 
 
 def test_a_model_that_never_stops_calling_tools_is_cut_off_at_max_steps() -> None:
-    model = ScriptedChatModel(script=[tool_call("list_themes")])  # the last item repeats forever
+    model = ScriptedChatModel(
+        script=[tool_call("get_valuation", ticker="LEU")]
+    )  # the last item repeats forever
 
     result = run(model, max_steps=3)
 
@@ -107,7 +109,7 @@ def test_a_model_that_never_stops_calling_tools_is_cut_off_at_max_steps() -> Non
     # limit stopped before it executed (so it has no result).
     assert [c.ok for c in result.tool_calls] == [True, True, True, None]
     assert "stopped after 3 steps" in result.answer
-    assert result.answer.count("list_themes()") == 3  # only what actually ran is reported
+    assert result.answer.count("get_valuation(") == 3  # only what actually ran is reported
 
 
 def test_a_model_failure_is_a_result_not_a_crash() -> None:
@@ -136,7 +138,7 @@ def test_a_programming_error_is_not_swallowed() -> None:
 
 
 def test_token_usage_is_summed_over_the_run() -> None:
-    first = tool_call("list_themes")
+    first = tool_call("get_valuation", ticker="LEU")
     first.usage_metadata = {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}
     last = say("done")
     last.usage_metadata = {"input_tokens": 150, "output_tokens": 20, "total_tokens": 170}
@@ -147,14 +149,14 @@ def test_token_usage_is_summed_over_the_run() -> None:
 
 
 def test_the_run_is_traced_in_order_and_written_to_a_file(tmp_path: Path) -> None:
-    model = ScriptedChatModel(script=[tool_call("list_themes"), say("ok")])
+    model = ScriptedChatModel(script=[tool_call("get_valuation", ticker="LEU"), say("ok")])
 
     result = run(model, trace_dir=str(tmp_path))
 
     assert [(e.kind, e.name) for e in result.trace.events] == [
         ("run", "start"),
         ("model", "reply"),
-        ("tool", "list_themes"),
+        ("tool", "get_valuation"),
         ("model", "reply"),
         ("run", "finish"),
     ]
@@ -163,5 +165,5 @@ def test_the_run_is_traced_in_order_and_written_to_a_file(tmp_path: Path) -> Non
         for line in (tmp_path / f"{result.trace.run_id}.jsonl").read_text().splitlines()
     ]
     assert [line["seq"] for line in lines] == [1, 2, 3, 4, 5]
-    assert lines[1]["tool_calls"] == [{"name": "list_themes", "args": {}}]
+    assert lines[1]["tool_calls"] == [{"name": "get_valuation", "args": {"ticker": "LEU"}}]
     assert lines[-1]["status"] == "ok"

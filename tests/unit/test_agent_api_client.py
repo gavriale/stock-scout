@@ -87,7 +87,7 @@ def test_client_errors_are_never_retried(status: int, kind: str) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
-        body = {"error": {"type": "CompanyNotActiveError", "message": "run a screen first"}}
+        body = {"error": {"type": "ValuationRequiredError", "message": "build its valuation first"}}
         return httpx.Response(status, json=body)
 
     api, waits = make_api(handler)
@@ -97,7 +97,7 @@ def test_client_errors_are_never_retried(status: int, kind: str) -> None:
 
     assert (calls, waits) == (1, [])
     assert caught.value.kind == kind
-    assert "run a screen first" in caught.value.message  # the service's advice is kept
+    assert "build its valuation first" in caught.value.message  # the service's advice is kept
 
 
 def test_a_timeout_is_retried_only_for_idempotent_calls() -> None:

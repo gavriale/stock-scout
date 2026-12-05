@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, update
+from tests.integration.seed import seed_all, store_filing
 from tests.integration.test_history_endpoint import RichFactsSecClient
 
 from app.clients.embeddings import get_embedding_provider
@@ -22,7 +23,6 @@ from app.models.company import Company
 from app.models.filing import Filing
 from app.models.valuation_record import ValuationRecord
 from app.repositories import company_repo, filing_repo
-from app.scripts.seed_universe import seed_all
 from app.services.config_loader import load_valuation_ai_config
 from app.services.report_filing import stored_filing_passages
 
@@ -99,12 +99,9 @@ def test_an_unknown_job_is_a_404() -> None:
 
 def test_search_over_a_stored_10k_uses_pgvector_and_labels_by_chunk_index() -> None:
     config = load_valuation_ai_config()
-    with TestClient(app) as client:
-        screen = client.post("/themes/nuclear-energy/screen", headers=AUTH_HEADERS).json()
-        ticker = next(r["ticker"] for r in screen["results"] if r["status"] == "active")
-        app.dependency_overrides[get_sec_client] = FixtureSecClient
-        ingested = client.post(f"/companies/{ticker}/filings/ingest", headers=AUTH_HEADERS)
-        assert ingested.status_code == 200
+    ticker = "LEU"
+    app.dependency_overrides[get_sec_client] = FixtureSecClient
+    store_filing(ticker)
     embedder = FakeEmbeddingProvider()
     with SessionLocal() as db:
         company = company_repo.get_by_ticker(db, ticker)

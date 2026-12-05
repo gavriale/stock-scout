@@ -13,9 +13,8 @@ type Handler = (init?: RequestInit) => Promise<Response>;
  * Returns the mock so a test can look at the calls.
  */
 export function routeFetch(routes: Record<string, Handler>) {
-  // The two lists every page loads at start are empty unless a test says otherwise.
+  // The list every page loads at start is empty unless a test says otherwise.
   const all: Record<string, Handler> = {
-    "GET /companies": () => reply([]),
     "GET /valuations": () => reply([]),
     ...routes,
   };

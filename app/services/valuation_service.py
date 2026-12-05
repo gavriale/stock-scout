@@ -16,6 +16,7 @@ from app.clients.llm.agent_factory import get_agent_model
 from app.clients.market_data.prices import PriceData, PriceProvider
 from app.clients.sec import SecFilingClient
 from app.core.exceptions import (
+    AppError,
     CompanyNotFoundError,
     FilingNotFoundError,
     FilingParseError,
@@ -27,7 +28,7 @@ from app.models.company import Company
 from app.models.filing import Filing
 from app.repositories import company_repo, filing_repo, valuation_repo
 from app.schemas.valuation import ReportOut, ValuationRequest
-from app.services import filing_service
+from app.services import filing_service, financials_service
 from app.services.ai_cost import CostTracker
 from app.services.config_loader import (
     load_valuation_ai_config,
@@ -297,6 +298,8 @@ async def _build_with_claude(
             stored = await _download_and_store(
                 db, sec_client, embedder, ticker, name, cik, company_id
             )
+        if stored is not None:
+            await _store_figures(db, sec_client, ticker)
     user = UserInputs(
         overrides=overrides,
         scenario_overrides={
@@ -379,8 +382,18 @@ async def _download_and_store(
     return await run_in_threadpool(_stored_filing, db, company_id, embedder)
 
 
+async def _store_figures(db: Session, sec_client: SecFilingClient, ticker: str) -> None:
+    """Store SEC's structured figures (revenue, cash, debt and so on, annual and the latest
+    quarter) for the stored 10-K: the brief reads them next to the 10-K's text. Refreshed on
+    every AI valuation, so a new quarter is picked up. Never stops the report."""
+    try:
+        await financials_service.ingest_financials(db, sec_client, ticker)
+    except AppError as exc:
+        logger.warning("Could not store the %s figures (%s)", ticker, exc.message)
+        await run_in_threadpool(db.rollback)
+
+
 def _add_company(db: Session, cik: str, ticker: str, name: str) -> Company:
-    # The valuation is still being built, so it is not stored yet and `ensure_company` would refuse.
     return filing_service.add_company(db, cik, ticker, name)
 
 

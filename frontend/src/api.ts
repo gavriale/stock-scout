@@ -1,12 +1,5 @@
 // The one place the UI talks to the backend. Types mirror app/schemas/*.py.
 
-export type CompanyListItem = {
-  ticker: string;
-  name: string;
-  themes: string[];
-  brief_stored: boolean;
-};
-
 // The valuation report as a document (app/schemas/valuation.py): steps made of blocks, blocks made
 // of text lines and tables. Cells and lines arrive already formatted.
 export type ReportTable = { header: string[]; rows: string[][]; title: string | null; note: string | null };
@@ -110,9 +103,6 @@ async function request<T>(
   }
   return (await response.json()) as T;
 }
-
-export const listCompanies = (apiKey: string) =>
-  request<CompanyListItem[]>("GET", "/companies", apiKey);
 
 /** A company that has a stored valuation: the newest one, without the report itself. */
 export type StoredValuationSummary = {
@@ -220,13 +210,6 @@ export type Brief = {
 /** The brief of the latest stored 10-K. With the default extractive generator no model is called. */
 export const getBrief = (ticker: string, apiKey: string) =>
   request<Brief>("POST", `/companies/${encodeURIComponent(ticker)}/brief`, apiKey);
-
-/** Download, split, embed and store the latest 10-K and its figures. Safe to repeat. */
-export async function ingestFiling(ticker: string, apiKey: string): Promise<void> {
-  const path = `/companies/${encodeURIComponent(ticker)}`;
-  await request("POST", `${path}/filings/ingest`, apiKey);
-  await request("POST", `${path}/financials/ingest`, apiKey);
-}
 
 // A report built in the background (app/routers/valuation_jobs.py): poll it for the stage and the
 // running cost of the Claude step, then it carries the report.

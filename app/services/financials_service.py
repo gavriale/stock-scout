@@ -38,14 +38,13 @@ class FinancialsResult:
 def _company_and_filing(db: Session, ticker: str) -> tuple[Company, Filing]:
     company = company_repo.get_by_ticker(db, ticker)
     if company is None:
-        raise CompanyNotFoundError(f"Unknown ticker '{ticker.upper()}' -- is it in the seed lists?")
+        raise CompanyNotFoundError(f"Unknown ticker '{ticker.upper()}'.")
     filing = filing_repo.get_latest_for_company(db, company.id)
     if filing is None:
         # The numbers are tied to a specific stored filing, so they can be
         # cited against the same document the narrative text came from.
         raise FilingNotFoundError(
-            f"No 10-K ingested for {company.ticker} yet -- POST /companies/{company.ticker}"
-            "/filings/ingest first"
+            f"No 10-K is stored for {company.ticker}; its figures are tied to a stored 10-K."
         )
     return company, filing
 

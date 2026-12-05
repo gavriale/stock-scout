@@ -5,8 +5,14 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
+from tests.integration.seed import (
+    TICKERS,
+    NoQuarterSecClient,
+    seed_all,
+    store_figures,
+    store_filing,
+)
 from tests.integration.stored_valuations import remove_valuations, store_valuations
-from tests.integration.test_financials_endpoint import NoQuarterSecClient
 
 from app.clients.embeddings import get_embedding_provider
 from app.clients.embeddings.fake import FakeEmbeddingProvider
@@ -20,7 +26,6 @@ from app.main import app
 from app.models.brief import Brief
 from app.models.filing import Filing, FilingChunk
 from app.repositories import company_repo, filing_repo
-from app.scripts.seed_universe import seed_all
 
 client = TestClient(app)
 AUTH_HEADERS = {"X-API-Key": settings.api_key}
@@ -36,13 +41,12 @@ SECTION_IDS = [
 
 @pytest.fixture(scope="module", autouse=True)
 def active_tickers() -> Iterator[list[str]]:
-    """Seed, screen Nuclear, and use the offline SEC client and embedder. The
+    """Seed companies and use the offline SEC client and embedder. The
     brief provider defaults to extractive (no LLM); tests that want an LLM
     override `get_llm_client` themselves.
     """
     seed_all()
-    screen = client.post("/themes/nuclear-energy/screen", headers=AUTH_HEADERS).json()
-    tickers = [r["ticker"] for r in screen["results"] if r["status"] == "active"]
+    tickers = list(TICKERS)
     _delete_filings_for(tickers)
     store_valuations(tickers)  # a brief is only offered for a company that has a valuation
     app.dependency_overrides[get_sec_client] = FixtureSecClient
@@ -72,9 +76,9 @@ def _delete_filings_for(tickers: list[str]) -> None:
 
 def ingest(ticker: str, financials: bool) -> None:
     _delete_filings_for([ticker])
-    client.post(f"/companies/{ticker}/filings/ingest", headers=AUTH_HEADERS)
+    store_filing(ticker)
     if financials:
-        client.post(f"/companies/{ticker}/financials/ingest", headers=AUTH_HEADERS)
+        store_figures(ticker)
 
 
 def brief(ticker: str) -> Any:
@@ -85,7 +89,7 @@ def section(body: dict[str, Any], section_id: str) -> dict[str, Any]:
     return next(s for s in body["sections"] if s["id"] == section_id)
 
 
-def test_brief_needs_an_ingested_filing(active_tickers: list[str]) -> None:
+def test_brief_needs_a_stored_filing(active_tickers: list[str]) -> None:
     ticker = active_tickers[0]
     _delete_filings_for([ticker])
 
@@ -244,7 +248,7 @@ def test_garbled_llm_output_is_a_502_not_a_guess(active_tickers: list[str]) -> N
 
 def test_a_company_without_a_valuation_gets_no_brief(active_tickers: list[str]) -> None:
     ticker = active_tickers[0]
-    client.post(f"/companies/{ticker}/filings/ingest", headers=AUTH_HEADERS)
+    store_filing(ticker)
     remove_valuations([ticker])
     try:
         response = brief(ticker)
@@ -345,7 +349,7 @@ def test_new_financial_figures_make_the_stored_brief_stale_so_a_new_one_is_writt
     llm = shared_llm()
     without_figures = brief_with(ticker)
 
-    client.post(f"/companies/{ticker}/financials/ingest", headers=AUTH_HEADERS)
+    store_figures(ticker)
     with_figures = brief_with(ticker)
 
     assert with_figures["cached"] is False
@@ -496,15 +500,15 @@ def test_a_newly_filed_quarter_makes_the_stored_brief_stale_so_a_new_one_is_writ
 ) -> None:
     ticker = active_tickers[0]
     _delete_filings_for([ticker])
-    client.post(f"/companies/{ticker}/filings/ingest", headers=AUTH_HEADERS)
+    store_filing(ticker)
     app.dependency_overrides[get_sec_client] = NoQuarterSecClient  # before the 10-Q exists
-    client.post(f"/companies/{ticker}/financials/ingest", headers=AUTH_HEADERS)
+    store_figures(ticker)
     llm = shared_llm()
     before = brief_with(ticker)
     assert brief_with(ticker)["cached"] is True  # stored, as usual
 
     app.dependency_overrides[get_sec_client] = FixtureSecClient  # the quarter has been filed
-    client.post(f"/companies/{ticker}/financials/ingest", headers=AUTH_HEADERS)
+    store_figures(ticker)
     after = brief_with(ticker)
 
     assert after["cached"] is False  # nobody asked for a refresh; the new figures forced it

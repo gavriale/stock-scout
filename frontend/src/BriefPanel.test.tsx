@@ -44,7 +44,6 @@ const brief: Brief = {
   ],
 };
 
-const noCompanies = () => reply([]);
 
 beforeEach(() => {
   localStorage.clear();
@@ -56,7 +55,7 @@ afterEach(() => {
 });
 
 test("a brief shows each section with its citations and says what is not supported", async () => {
-  routeFetch({ "GET /companies": noCompanies, "POST /companies/LEU/brief": () => reply(brief) });
+  routeFetch({ "POST /companies/LEU/brief": () => reply(brief) });
   const user = userEvent.setup();
   render(<App />);
 
@@ -70,38 +69,24 @@ test("a brief shows each section with its citations and says what is not support
   expect(window.location.hash).toBe("#/brief/LEU");
 });
 
-test("with no stored 10-K the page offers to fetch it, then builds the brief", async () => {
-  let briefCalls = 0;
-  const fetchMock = routeFetch({
-    "GET /companies": noCompanies,
+test("a brief that cannot be built shows the server's reason and offers nothing to fetch", async () => {
+  routeFetch({
     "POST /companies/LEU/brief": () =>
-      ++briefCalls === 1
-        ? reply({ error: { message: "No 10-K stored for LEU." } }, 404)
-        : reply(brief),
-    "POST /companies/LEU/filings/ingest": () => reply({}),
-    "POST /companies/LEU/financials/ingest": () => reply({}),
+      reply({ error: { message: "No 10-K is stored for LEU: build the valuation with AI analysis." } }, 404),
   });
   const user = userEvent.setup();
   render(<App />);
 
   await user.type(screen.getByLabelText("Ticker"), "LEU");
   await user.click(screen.getByRole("button", { name: "Build brief" }));
-  expect(await screen.findByText("No 10-K stored for LEU.")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "Fetch the 10-K and retry" }));
-
-  expect(await screen.findByText("We depend on a single supplier.")).toBeInTheDocument();
-  const calls = fetchMock.mock.calls.map(([url, init]) => `${init?.method} ${String(url)}`);
-  expect(calls.slice(-3)).toEqual([
-    "POST /companies/LEU/filings/ingest",
-    "POST /companies/LEU/financials/ingest",
-    "POST /companies/LEU/brief",
-  ]);
+  expect(await screen.findByText(/No 10-K is stored for LEU/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Fetch the 10-K/ })).not.toBeInTheDocument();
 });
 
 test("a link to #/brief/LEU builds that brief at once", async () => {
   window.location.hash = "#/brief/LEU";
-  routeFetch({ "GET /companies": noCompanies, "POST /companies/LEU/brief": () => reply(brief) });
+  routeFetch({ "POST /companies/LEU/brief": () => reply(brief) });
   render(<App />);
 
   expect(await screen.findByText("We depend on a single supplier.")).toBeInTheDocument();
@@ -110,7 +95,6 @@ test("a link to #/brief/LEU builds that brief at once", async () => {
 test("the ticker list offers the companies that have a valuation, and a refusal is shown as is", async () => {
   window.location.hash = "#/brief";
   routeFetch({
-    "GET /companies": noCompanies,
     "GET /valuations": () =>
       reply([
         {

@@ -14,8 +14,8 @@ from app.core.exceptions import (
 )
 from app.models.company import Company
 from app.models.filing import Filing
-from app.repositories import company_repo, filing_repo, valuation_repo
-from app.repositories.filing_repo import ChunkMatch, ChunkToStore
+from app.repositories import company_repo, filing_repo
+from app.repositories.filing_repo import ChunkToStore
 from app.services.chunker import chunk_text
 from app.services.filing_parser import KEPT_SECTIONS, html_to_text, split_sections
 
@@ -30,13 +30,6 @@ class IngestResult:
     sections_missing: list[str]
 
 
-@dataclass
-class SearchResult:
-    company: Company
-    filing: Filing
-    matches: list[ChunkMatch]
-
-
 def _get_company_or_404(db: Session, ticker: str) -> Company:
     company = company_repo.get_by_ticker(db, ticker)
     if company is None:
@@ -44,25 +37,6 @@ def _get_company_or_404(db: Session, ticker: str) -> Company:
             f"Unknown ticker '{ticker.upper()}': build its valuation first (that adds the company)."
         )
     return company
-
-
-async def ensure_company(db: Session, sec_client: SecFilingClient, ticker: str) -> Company:
-    """The company's row. A company that was valued but has no row (the arithmetic-only valuation
-    does not add one) is added from SEC's own ticker list, which is where the valuation found it.
-    A ticker with neither a row nor a stored valuation is unknown here."""
-    company = await run_in_threadpool(company_repo.get_by_ticker, db, ticker)
-    if company is not None:
-        return company
-    if await run_in_threadpool(valuation_repo.latest, db, ticker) is None:
-        raise CompanyNotFoundError(
-            f"Unknown ticker '{ticker.upper()}': build its valuation first (that adds the company)."
-        )
-    listed = await sec_client.resolve_ticker(ticker)
-    if listed is None:
-        raise CompanyNotFoundError(
-            f"Unknown ticker '{ticker.upper()}': SEC has no company listed under it."
-        )
-    return await run_in_threadpool(add_company, db, listed.cik, listed.ticker, listed.name)
 
 
 def add_company(db: Session, cik: str, ticker: str, name: str) -> Company:
@@ -81,11 +55,11 @@ async def ingest_latest_10k(
     them, and store everything. Idempotent: a filing already stored (by SEC
     accession number) is returned as-is without downloading or embedding.
 
-    Same async/sync split as screening_service.run_screen: SEC calls are
+    SEC calls are
     awaited directly, while DB work and embedding (CPU-bound) go through
     run_in_threadpool so they don't block the event loop.
     """
-    company = await ensure_company(db, sec_client, ticker)
+    company = await run_in_threadpool(_get_company_or_404, db, ticker)
 
     ref = await sec_client.get_latest_10k_ref(company.cik)
 
@@ -154,15 +128,14 @@ def get_searchable_filing(
 ) -> tuple[Company, Filing]:
     """The company and its latest stored 10-K, ready for vector search: raises
     if there is no filing, or if its vectors came from a different embedding
-    model than `embedder` (such vectors can't be compared). Shared by the
-    search and brief features.
+    model than `embedder` (such vectors can't be compared).
     """
     company = _get_company_or_404(db, ticker)
     filing = filing_repo.get_latest_for_company(db, company.id)
     if filing is None:
         raise FilingNotFoundError(
-            f"No 10-K ingested for {company.ticker} yet -- POST /companies/{company.ticker}"
-            "/filings/ingest first"
+            f"No 10-K is stored for {company.ticker}: it is stored when the valuation is built "
+            "with the Claude step, so build (or rebuild) the valuation with it."
         )
     if filing.embedding_model != embedder.name:
         raise EmbeddingModelMismatchError(
@@ -171,30 +144,3 @@ def get_searchable_filing(
             "compared. Re-ingest the filing with the current model."
         )
     return company, filing
-
-
-def search_filing(
-    db: Session,
-    embedder: EmbeddingProvider,
-    ticker: str,
-    query: str,
-    limit: int,
-    section_item: str | None,
-) -> SearchResult:
-    """Semantic search over a company's most recently ingested 10-K.
-
-    Plain sync function: called from a sync `def` route, which FastAPI runs
-    in its threadpool automatically -- no async needed because there is no
-    outbound HTTP here, only a DB query and a CPU-bound embedding.
-    """
-    company, filing = get_searchable_filing(db, embedder, ticker)
-
-    query_vector = embedder.embed([query])[0]
-    matches = filing_repo.search_chunks(
-        db,
-        filing_id=filing.id,
-        query_embedding=query_vector,
-        limit=limit,
-        section_item=section_item.upper() if section_item else None,
-    )
-    return SearchResult(company=company, filing=filing, matches=matches)

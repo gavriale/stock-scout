@@ -15,21 +15,8 @@ class AppError(Exception):
         super().__init__(message)
 
 
-class ThemeNotFoundError(AppError):
-    status_code = 404
-
-
 class CompanyNotFoundError(AppError):
     status_code = 404
-
-
-class CompanyNotActiveError(AppError):
-    """The company exists but hasn't passed the screen (or was never
-    screened), so we don't spend SEC/embedding work on it. 409 Conflict:
-    the request is fine, the resource's current state doesn't allow it.
-    """
-
-    status_code = 409
 
 
 class ValuationRequiredError(AppError):

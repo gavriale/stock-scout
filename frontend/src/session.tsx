@@ -1,10 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import {
-  listCompanies,
-  listValuations,
-  type CompanyListItem,
-  type StoredValuationSummary,
-} from "./api";
+import { listValuations, type StoredValuationSummary } from "./api";
 
 const KEY_STORAGE = "stock-scout-api-key";
 
@@ -27,9 +22,6 @@ function saveKey(key: string): void {
 type Session = {
   apiKey: string;
   setApiKey: (key: string) => void;
-  /** Every known company, for suggestions and the dashboard; empty until loaded. */
-  companies: CompanyListItem[];
-  refreshCompanies: () => void;
   /** Companies that have a stored valuation, newest first: the Valuation page's suggestions. */
   valuations: StoredValuationSummary[];
   /** Ask the server again (call it after a report was built, so it shows up in the list). */
@@ -38,11 +30,9 @@ type Session = {
 
 const SessionContext = createContext<Session | null>(null);
 
-/** The API key and the company list, shared by every page. */
+/** The API key and the stored valuations, shared by every page. */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [apiKey, setKey] = useState(loadKey);
-  const [companies, setCompanies] = useState<CompanyListItem[]>([]);
-  const [version, setVersion] = useState(0);
   const [valuations, setValuations] = useState<StoredValuationSummary[]>([]);
   const [valuationsVersion, setValuationsVersion] = useState(0);
 
@@ -52,20 +42,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Best effort: the pages work without suggestions, so a failure is not shown.
-  useEffect(() => {
-    const key = apiKey.trim();
-    if (!key) return;
-    let cancelled = false;
-    listCompanies(key)
-      .then((rows) => !cancelled && Array.isArray(rows) && setCompanies(rows))
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [apiKey, version]);
-
-  const refreshCompanies = useCallback(() => setVersion((v) => v + 1), []);
-
   useEffect(() => {
     const key = apiKey.trim();
     if (!key) return;
@@ -82,7 +58,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContext.Provider
-      value={{ apiKey, setApiKey, companies, refreshCompanies, valuations, refreshValuations }}
+      value={{ apiKey, setApiKey, valuations, refreshValuations }}
     >
       {children}
     </SessionContext.Provider>

@@ -33,13 +33,13 @@ async def ask_agent(
     model: BaseChatModel = Depends(get_agent_model),
     api: StockScoutApi = Depends(get_agent_api),
 ) -> AskResponse:
-    """Ask the agent a question. It decides which tools to call (list themes,
-    screen a theme, get a score, ingest a 10-K, generate a brief), reads the
-    results, and answers. The response includes every step it took.
+    """Ask the agent a question. It decides which tools to call (read the stored
+    valuation, generate a brief of the stored 10-K), reads the results, and answers. The
+    response includes every step it took.
 
     This can take a while (each tool call is a real request) and costs tokens
-    on every call. It can also write: `screen_theme` and `ingest_10k` change the
-    database. HTTP 200 means the run finished; read `status` for how:
+    on every call. It can also write: `get_valuation` builds and stores the free valuation
+    when none is stored. HTTP 200 means the run finished; read `status` for how:
     `ok`, `max_steps` (stopped at the step limit) or `model_error`.
     """
     result = await run_agent(

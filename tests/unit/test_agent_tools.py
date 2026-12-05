@@ -113,120 +113,67 @@ def test_compact_brief_rejects_an_answer_without_sections() -> None:
 # --- the tools over a fake service -------------------------------------------
 
 
-def test_list_themes_returns_slugs_and_names_only() -> None:
-    page = {
-        "items": [{"id": 1, "slug": "space", "name": "Space"}],
-        "total": 1,
-        "limit": 100,
-        "offset": 0,
-    }
-    tools, _ = make_tools(lambda request: httpx.Response(200, json=page))
-
-    result = call(tools, "list_themes")
-
-    assert result == {"ok": True, "data": {"themes": [{"slug": "space", "name": "Space"}]}}
-
-
-def test_screen_theme_ranks_by_score_highest_first() -> None:
-    body = {
-        "theme": "Space",
-        "cutoff": 50,
-        "results": [
-            {"ticker": "LOW", "score": 20, "status": "rejected"},
-            {"ticker": "HIGH", "score": 80, "status": "active"},
-        ],
-    }
-    tools, _ = make_tools(lambda request: httpx.Response(200, json=body))
-
-    result = call(tools, "screen_theme", theme_slug="space")
-
-    assert [r["ticker"] for r in result["data"]["results"]] == ["HIGH", "LOW"]
+BRIEF = {
+    "ticker": "LEU",
+    "accession_number": "A-1",
+    "disclaimer": "Research lead only, not investment advice.",
+    "sections": [
+        {
+            "title": "Key risks",
+            "status": "supported",
+            "gaps": [],
+            "items": [{"text": "A risk.", "citations": [{"label": "Item 1A, chunk 3"}]}],
+        }
+    ],
+}
 
 
-def test_an_empty_result_is_explained_not_returned_blank() -> None:
-    tools, _ = make_tools(
-        lambda request: httpx.Response(200, json={"theme": "X", "cutoff": 50, "results": []})
-    )
+def test_generate_brief_returns_the_compact_cited_brief() -> None:
+    tools, _ = make_tools(lambda request: httpx.Response(200, json=BRIEF))
 
-    result = call(tools, "screen_theme", theme_slug="x")
+    result = call(tools, "generate_brief", ticker="LEU")
 
     assert result["ok"] is True
-    assert "no companies" in result["note"]
-
-
-def test_a_company_never_screened_says_so() -> None:
-    body = {"ticker": "LEU", "name": "Centrus", "themes": []}
-    tools, _ = make_tools(lambda request: httpx.Response(200, json=body))
-
-    result = call(tools, "get_company_score", ticker="LEU")
-
-    assert result["ok"] is True
-    assert "Not screened yet" in result["note"]
+    assert result["data"]["sections"][0]["items"][0]["cited"] == ["Item 1A, chunk 3"]
 
 
 def test_a_service_error_becomes_an_explicit_failed_result() -> None:
-    error = {"error": {"type": "CompanyNotActiveError", "message": "LEU is not 'active'"}}
+    message = "No valuation has been built for LEU yet. Build its valuation first."
+    error = {"error": {"type": "ValuationRequiredError", "message": message}}
     tools, _ = make_tools(lambda request: httpx.Response(409, json=error))
 
-    result = call(tools, "ingest_10k", ticker="LEU")
+    result = call(tools, "generate_brief", ticker="LEU")
 
     assert result["ok"] is False
     assert result["error"]["kind"] == "conflict"
-    assert "not 'active'" in result["error"]["message"]
+    assert "Build its valuation first" in result["error"]["message"]
     assert "Do not invent" in result["instruction"]
-
-
-def test_ingest_reports_partial_success_when_only_the_financials_fail() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/filings/ingest"):
-            return httpx.Response(
-                200,
-                json={
-                    "ticker": "LEU",
-                    "accession_number": "A-1",
-                    "already_ingested": False,
-                    "chunk_count": 9,
-                },
-            )
-        return httpx.Response(
-            502, json={"error": {"type": "UpstreamProviderError", "message": "SEC down"}}
-        )
-
-    tools, _ = make_tools(handler)
-
-    result = call(tools, "ingest_10k", ticker="LEU")
-
-    assert result["ok"] is True
-    assert result["data"]["accession_number"] == "A-1"
-    assert result["data"]["financials_error"]["kind"] == "upstream"
-    assert "could not be fetched" in result["note"]
 
 
 def test_a_garbled_service_answer_is_reported_not_passed_on() -> None:
     tools, _ = make_tools(lambda request: httpx.Response(200, text="<html>oops</html>"))
 
-    result = call(tools, "get_company_score", ticker="LEU")
+    result = call(tools, "generate_brief", ticker="LEU")
 
     assert result["ok"] is False
     assert result["error"]["kind"] == "bad_response"
 
 
 def test_an_answer_missing_a_required_field_is_a_bad_response() -> None:
-    tools, _ = make_tools(lambda request: httpx.Response(200, json={"theme": "X"}))  # no "results"
+    tools, _ = make_tools(lambda request: httpx.Response(200, json={"ticker": "LEU"}))
 
-    result = call(tools, "screen_theme", theme_slug="x")
+    result = call(tools, "generate_brief", ticker="LEU")  # no "sections"
 
     assert result["ok"] is False
     assert result["error"]["kind"] == "bad_response"
 
 
 def test_a_bug_inside_a_tool_is_reported_as_internal_error_and_traced() -> None:
-    tools, trace = make_tools(lambda request: httpx.Response(200, json={"themes": []}))
-    # "slug" is missing from the items, which our own code does not expect.
-    bad_page = {"items": [{"name": "no slug here"}]}
-    tools, trace = make_tools(lambda request: httpx.Response(200, json=bad_page))
+    # A stored valuation whose blocks are not objects, which our own code does not expect.
+    stored = {"report": {"steps": [{"blocks": ["not an object"]}]}}
+    tools, trace = make_tools(lambda request: httpx.Response(200, json=stored))
 
-    result = call(tools, "list_themes")
+    result = call(tools, "get_valuation", ticker="LEU")
 
     assert result["ok"] is False
     assert result["error"]["kind"] == "internal_error"
@@ -234,33 +181,15 @@ def test_a_bug_inside_a_tool_is_reported_as_internal_error_and_traced() -> None:
 
 
 def test_every_tool_call_is_traced_with_its_arguments() -> None:
-    body = {"ticker": "LEU", "name": "Centrus", "themes": [{"theme_slug": "nuclear-energy"}]}
-    tools, trace = make_tools(lambda request: httpx.Response(200, json=body))
+    tools, trace = make_tools(lambda request: httpx.Response(200, json=BRIEF))
 
-    call(tools, "get_company_score", ticker="LEU")
+    call(tools, "generate_brief", ticker="LEU")
 
     event = trace.events[-1]
-    assert (event.kind, event.name) == ("tool", "get_company_score")
+    assert (event.kind, event.name) == ("tool", "generate_brief")
     assert event.data["args"] == {"ticker": "LEU"}
     assert event.data["ok"] is True
     assert event.data["output_chars"] > 0
-
-
-def test_a_large_screen_is_shrunk_to_the_output_limit_and_says_so() -> None:
-    results = [
-        {"ticker": f"T{i}", "score": 100 - i, "status": "active", "reasons": ["r" * 80]}
-        for i in range(60)
-    ]
-    tools, _ = make_tools(
-        lambda request: httpx.Response(200, json={"theme": "X", "cutoff": 50, "results": results}),
-        max_chars=2000,
-    )
-
-    result = call(tools, "screen_theme", theme_slug="x")
-
-    assert result["data"]["truncated"] is True
-    assert result["data"]["omitted"] > 0
-    assert result["data"]["results"][0]["ticker"] == "T0"  # the best-ranked are kept
 
 
 # --- get_valuation ------------------------------------------------------------

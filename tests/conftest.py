@@ -7,7 +7,7 @@ engine and settings are used:
    filings, screen every theme and write fixture data, which would destroy real data in a shared
    database. The test database is the configured one with `_test` added to its name, created and
    migrated automatically.
-2. Tests screen with the synthetic market data provider, whatever `.env` says.
+2. Tests use the synthetic price provider, whatever `.env` says.
 
 (pytest comparison to Spring/.NET: this is the equivalent of a test profile pointing at its own
 schema, plus a safety check that refuses to run against anything not named like a test database.)
@@ -58,11 +58,8 @@ settings.database_url = TEST_DATABASE_URL
 # Subprocesses (the migrations below) read settings from the environment, which beats `.env`.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 
-# Every test screens with the synthetic provider. Settings are read from `.env`, so a developer who
-# switches MARKET_DATA_PROVIDER to a real provider would otherwise make the whole suite call that
-# provider over the network and get different (real) numbers. Tests that want another provider
-# override the `get_market_data_provider` dependency instead.
-settings.market_data_provider = "fixture"
+# Settings are read from `.env`, so a developer who switches PRICE_PROVIDER to a real provider would
+# otherwise make the whole suite call it over the network and get different (real) numbers.
 settings.price_provider = "fixture"  # the valuation report never reaches Yahoo from a test
 
 

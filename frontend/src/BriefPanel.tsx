@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, getBrief, ingestFiling, type Brief, type BriefSection } from "./api";
+import { ApiError, getBrief, type Brief, type BriefSection } from "./api";
 import { links } from "./nav";
 import { useSession } from "./session";
 
@@ -7,8 +7,7 @@ type View =
   | { kind: "idle" }
   | { kind: "working"; message: string }
   | { kind: "ready"; brief: Brief }
-  // `missing` = the server has no stored 10-K for this ticker yet (404): offer to fetch it.
-  | { kind: "error"; message: string; missing: boolean };
+  | { kind: "error"; message: string };
 
 function Section({ section }: { section: BriefSection }) {
   const supported = section.status === "supported";
@@ -60,17 +59,13 @@ export default function BriefPage({ initialTicker }: { initialTicker?: string })
   const busy = view.kind === "working";
   const canBuild = !busy && key.length > 0 && clean.length > 0;
 
-  async function build(forTicker: string, fetchFirst: boolean) {
+  async function build(forTicker: string) {
     try {
-      if (fetchFirst) {
-        setView({ kind: "working", message: `Fetching and indexing the 10-K for ${forTicker}…` });
-        await ingestFiling(forTicker, key);
-      }
       setView({ kind: "working", message: `Retrieving passages for ${forTicker}…` });
       setView({ kind: "ready", brief: await getBrief(forTicker, key) });
     } catch (e) {
       const message = e instanceof ApiError ? e.message : "Something went wrong.";
-      setView({ kind: "error", message, missing: e instanceof ApiError && e.status === 404 && !fetchFirst });
+      setView({ kind: "error", message });
     }
   }
 
@@ -80,7 +75,7 @@ export default function BriefPage({ initialTicker }: { initialTicker?: string })
     if (!initialTicker || !key || opened.current === initialTicker) return;
     opened.current = initialTicker;
     setTicker(initialTicker);
-    void build(initialTicker, false);
+    void build(initialTicker);
     // `build` is recreated every render; only a new ticker or key should trigger this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTicker, key]);
@@ -90,7 +85,7 @@ export default function BriefPage({ initialTicker }: { initialTicker?: string })
     if (!canBuild) return;
     window.location.hash = links.briefOf(clean);
     opened.current = clean;
-    void build(clean, false);
+    void build(clean);
   }
 
   return (
@@ -99,8 +94,9 @@ export default function BriefPage({ initialTicker }: { initialTicker?: string })
         <h1>Brief</h1>
       </div>
       <p className="lead muted">
-        A cited summary of a company's latest 10-K, for companies that have a stored valuation (build
-        one on the <a href={links.valuation}>Valuation</a> page first). Each section finds its passages by retrieval
+        A cited summary of a company's stored 10-K, for companies that have a stored valuation (build
+        one with AI analysis on the <a href={links.valuation}>Valuation</a> page first: that is what stores
+        the 10-K; this page only reads it). Each section finds its passages by retrieval
         (a vector search over embedded chunks, or a keyword search for revenue drivers), and every
         statement carries a citation: the 10-K passage or the XBRL figure it came from. A section the
         filing cannot support says so. By default no model is called. Research lead, not investment
@@ -142,11 +138,6 @@ export default function BriefPage({ initialTicker }: { initialTicker?: string })
       {view.kind === "error" && (
         <div className="notice bad" role="alert">
           <p>{view.message}</p>
-          {view.missing && (
-            <button type="button" className="btn small" onClick={() => void build(clean, true)}>
-              Fetch the 10-K and retry
-            </button>
-          )}
         </div>
       )}
       {view.kind === "ready" && (

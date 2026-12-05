@@ -50,8 +50,6 @@ first if you haven't.
 - `docker compose up --build` — run the full stack
 - `docker compose exec api alembic upgrade head` — run migrations (inside
   the compose network)
-- `docker compose exec api python -m app.scripts.seed_universe` — seed
-  themes + companies from `data/themes/` and `data/universe/` (idempotent)
 - `ruff check .` / `mypy app` / `pytest`
 - `cd frontend && npm install && npm run dev` — the web page on http://localhost:5173/ui/ with the
   API proxied from port 8000; `npm test`, `npm run build` (the Docker image builds it itself)
@@ -62,7 +60,7 @@ first if you haven't.
 
 ## Guardrails
 
-- Themes, scoring weights, and thresholds are config (YAML/.env), never
+- Valuation assumptions, ranges and thresholds are config (YAML/.env), never
   hardcoded.
 - The tool outputs research leads, not investment advice.
 - If a brief instruction conflicts with a free-tier limit, say so and

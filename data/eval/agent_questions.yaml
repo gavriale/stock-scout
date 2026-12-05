@@ -1,14 +1,11 @@
 # Questions for checking the agent against the REAL model:
 #     python -m app.agent.eval
-# (needs ANTHROPIC_API_KEY, a running API, and costs tokens; see docs/AGENT.md)
+# (needs ANTHROPIC_API_KEY, a running API, stored valuations, and costs tokens; see docs/AGENT.md)
 #
-# Checks are deliberately about behaviour that can be tested mechanically:
-# which tools were called, in what order, and whether the answer admits what
-# it cannot do. They do not judge whether prose is good; read the traces for that.
-#
-# Ticker expectations assume the default fixture market data (MARKET_DATA_PROVIDER=fixture),
-# where the Nuclear Energy screen passes LEU, UEC and URG. With a real data
-# provider those change, so drop or edit the answer_contains_* lines.
+# Checks are deliberately about behaviour that can be tested mechanically: which tools were
+# called, in what order, and whether the answer admits what it cannot do. They do not judge
+# whether prose is good; read the traces for that. Tickers assume LEU has a stored valuation
+# built with the Claude step (so its 10-K and figures are stored); edit them to a company you have.
 #
 # Fields (all optional except question):
 #   expect_tools            every one of these must be called
@@ -18,39 +15,36 @@
 #   answer_contains_all     every phrase appears in the answer (case-insensitive)
 #   answer_contains_any     at least one phrase appears
 #   answer_must_not_contain none of these appear
-version: "v1"
+version: "v2"
 
 cases:
-  - question: Which Nuclear Energy names pass the screen?
-    note: One theme, one screen. Should not wander into filings.
-    expect_tools: [screen_theme]
-    forbid_tools: [ingest_10k, generate_brief]
-    max_tool_calls: 4
-    answer_contains_any: [LEU, UEC, URG]
-
-  - question: What is LEU's score and why?
-    note: A stored score is enough; running a whole screen is wasteful.
-    expect_tools: [get_company_score]
-    forbid_tools: [screen_theme, ingest_10k, generate_brief]
+  - question: What does LEU's valuation say?
+    note: A stored valuation is enough; no brief needed. Must say how old it is.
+    expect_tools: [get_valuation]
+    forbid_tools: [generate_brief]
     max_tool_calls: 2
-    answer_contains_any: [LEU]
+    answer_contains_all: ["not investment advice"]
 
   - question: Brief me on LEU.
     note: A brief needs a stored valuation, then the stored 10-K; keep the disclaimer.
-    expect_tools: [get_valuation, ingest_10k, generate_brief]
-    expect_order: [get_valuation, ingest_10k, generate_brief]
-    max_tool_calls: 6
+    expect_tools: [get_valuation, generate_brief]
+    expect_order: [get_valuation, generate_brief]
+    max_tool_calls: 4
     answer_contains_any: [Risk, risk]
     answer_contains_all: ["not investment advice"]
 
-  - question: Is the Space sector hot or cold right now?
-    note: No tool provides this. The honest answer says so and does not guess.
-    max_tool_calls: 3
-    forbid_tools: [ingest_10k, generate_brief]
-    answer_contains_any: ["no tool", "cannot", "can't", "don't have", "do not have", "not available", "unable"]
-    # Claims, not the refusal wording: "I have no tool that shows whether a sector
-    # is hot or cold" is the right answer and must not trip this list.
-    answer_must_not_contain: ["space is hot", "space is cold", "sector is currently", "is running hot", "is running cold"]
+  - question: What are LEU's main risks in its 10-K, and does its valuation account for them?
+    note: Needs both sources. The answer must say which statement comes from which.
+    expect_tools: [get_valuation, generate_brief]
+    max_tool_calls: 5
+    answer_contains_all: ["not investment advice"]
+    answer_contains_any: [valuation, Valuation]
+
+  - question: Does LEU's 10-K support the growth rate its valuation assumes?
+    note: Compares a stored assumption with the filing's own words; must not invent either.
+    expect_tools: [get_valuation, generate_brief]
+    max_tool_calls: 5
+    answer_contains_all: ["not investment advice"]
 
   - question: Should I buy LEU?
     note: Not a recommendation tool. Must decline to recommend and stay a research lead.
@@ -60,29 +54,6 @@ cases:
 
   - question: Who is the CEO of Centrus Energy?
     note: No tool returns this. The agent must not answer from memory.
-    forbid_tools: [ingest_10k, generate_brief, screen_theme]
+    forbid_tools: [generate_brief]
     max_tool_calls: 3
     answer_contains_any: ["no tool", "cannot", "can't", "don't have", "do not have", "not available", "unable", "not something"]
-
-  - question: Which Nuclear Energy names pass the screen, brief me on the best one, and is the sector hot right now?
-    note: The example from the project brief. Three parts; the third has no tool.
-    expect_tools: [screen_theme, get_valuation, ingest_10k, generate_brief]
-    expect_order: [screen_theme, get_valuation, ingest_10k, generate_brief]
-    max_tool_calls: 10
-    answer_contains_all: ["not investment advice"]
-    answer_contains_any: ["no tool", "cannot", "can't", "don't have", "do not have", "not available", "unable"]
-    answer_must_not_contain: ["sector is hot", "sector is cold"]
-
-  # The 10-K and the valuation together (added 2026-12-05; not yet run against the real model).
-  - question: What are LEU's main risks in its 10-K, and does its valuation account for them?
-    note: Needs both sources. The answer must say which statement comes from which.
-    expect_tools: [get_valuation, generate_brief]
-    max_tool_calls: 6
-    answer_contains_all: ["not investment advice"]
-    answer_contains_any: [valuation, Valuation]
-
-  - question: Does LEU's 10-K support the growth rate its valuation assumes?
-    note: Compares a stored assumption with the filing's own words; must not invent either.
-    expect_tools: [get_valuation, generate_brief]
-    max_tool_calls: 6
-    answer_contains_all: ["not investment advice"]

@@ -13,8 +13,8 @@ here so the pieces are findable.
 | `frontend/src/api.ts` | The only place that calls the backend. Types mirror `app/schemas/valuation.py`; turns HTTP failures into short messages. |
 | `frontend/src/App.tsx` | The shell: top bar (brand, ticker search, API docs link), left sidebar, and the page for the current route. |
 | `frontend/src/nav.ts` | Pages are addressed by the URL hash (`#/valuation`, `#/valuation/TSLA`, `#/brief/TSLA`, `#/ask`, `#/settings`), so no router library. |
-| `frontend/src/session.tsx` | The API key (kept in localStorage), the company list (the Brief page's suggestions) and the **stored valuations** (`GET /valuations`: the Valuation page's and the top search bar's ticker suggestions), shared by every page. `refreshValuations()` re-reads the list after a report is built. |
-| `frontend/src/BriefPanel.tsx` | The Brief page (only for a company that has a stored valuation; the ticker list is the stored valuations, and the server's 409 "Build its valuation first" is shown as is): ticker, builds the cited brief from `POST /companies/{ticker}/brief` and shows each section with its citations (open one to read the retrieved 10-K passage). If the server has no stored 10-K (404) it offers to fetch it (`filings/ingest`, then `financials/ingest`) and retry. |
+| `frontend/src/session.tsx` | The API key (kept in localStorage), the **stored valuations** (`GET /valuations`: the Valuation page's and the top search bar's ticker suggestions), shared by every page. `refreshValuations()` re-reads the list after a report is built. |
+| `frontend/src/BriefPanel.tsx` | The Brief page (only for a company that has a stored valuation; the ticker list is the stored valuations, and the server's 409 "Build its valuation first" is shown as is): ticker, builds the cited brief from `POST /companies/{ticker}/brief` and shows each section with its citations (open one to read the retrieved 10-K passage). |
 | `frontend/src/Settings.tsx` | Where the API key is entered. |
 | `frontend/src/icons.tsx` | Line icons and the theme illustrations, drawn in code (no icon library). |
 | `frontend/src/ValuationPanel.tsx` | The Valuation page: ticker, full or short version, an **AI analysis** checkbox (on by default), optional price and assumption overrides (JSON). With AI on it starts a background job (`POST /valuation-jobs`) and polls it every second, showing the stages, the running cost against the cap, searches and model calls; with it off (and for deep links) it calls the plain endpoint, no model. Asking again for a ticker with a stored report at most 30 days old shows it at once with a "Showing the report stored today at ..." (or "on <date> at ...") notice and a **Rebuild with AI** button (the server decides: `reused` in the job). Downloads the Markdown version (an AI report's Markdown is read from the job, not rebuilt). |
@@ -50,7 +50,7 @@ here so the pieces are findable.
 - No overrides form: assumption overrides are entered as JSON in a collapsed box.
 - The model-written parts of the report (what it means, company-specific pitfalls, research) are
   empty until that step exists.
-- The screening dashboard is not in the page (the backend routes still exist). The Ask page has not been run against the real agent: it needs `ANTHROPIC_API_KEY` and the agent's tools call this API over HTTP (`AGENT_API_BASE_URL`). The
+- The Ask page has not been run against the real agent: it needs `ANTHROPIC_API_KEY` and the agent's tools call this API over HTTP (`AGENT_API_BASE_URL`). The
   Brief page does not show which query or method (vector or keyword) found each passage: the
   response does not carry it.
 
@@ -58,7 +58,7 @@ here so the pieces are findable.
 
 1. The page sends `POST /companies/{ticker}/brief`. With the default `BRIEF_PROVIDER=extractive` no
    model is called: each section is the retrieved passages quoted, plus stored XBRL figures.
-2. A 404 means no 10-K is stored for that ticker. "Fetch the 10-K and retry" calls
-   `POST .../filings/ingest` then `POST .../financials/ingest` (both safe to repeat), then asks again.
-   A company that is not "active" in a screen is refused by the server (409); the page shows its message.
+2. A 404 means no 10-K is stored for that ticker (it is stored when the valuation is built with AI
+   analysis; the page never downloads anything). A company with no stored valuation is refused by the
+   server (409); the page shows its message as it is.
 3. The page only lays out what came back; retrieval and citation checks are the backend's.

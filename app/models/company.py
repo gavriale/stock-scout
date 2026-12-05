@@ -1,13 +1,13 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String, func
+from sqlalchemy import DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
 
 class Company(Base):
-    """A company in the screenable universe.
+    """A company whose valuation has been built (or whose 10-K is stored).
 
     `Mapped[...]`/`mapped_column(...)` is SQLAlchemy 2.0's typed style: the
     `Mapped[str]` annotation is what both mypy and SQLAlchemy read, so the
@@ -22,5 +22,4 @@ class Company(Base):
     cik: Mapped[str] = mapped_column(String(10), unique=True, index=True)
     ticker: Mapped[str] = mapped_column(String(10), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(255))
-    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
