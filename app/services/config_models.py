@@ -310,4 +310,5 @@ class ValuationAiConfig(BaseModel):
     web_search_tool_type: str
     filing: AiFilingConfig
     research_cache_dir: str
+    reuse_max_age_days: int
     validator: AiValidatorConfig

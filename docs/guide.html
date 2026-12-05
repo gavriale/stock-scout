@@ -1762,7 +1762,7 @@ const claudeStepRecords = [{
   result: `Tested: a second build on the same day makes no research call and gives identical numbers. <b>Not measured:</b> the saving in dollars on a real company.`,
   tradeoff: `A day-old research can miss that day's news; delete the file to refresh. The file is local to one machine and is not shared between server workers on different hosts.`
 }, {
-  title: "Showing today's stored valuation instead of building it again",
+  title: "Showing today's stored valuation instead of building it again (later widened to 30 days, see the next record)",
   what: `<code>POST /valuation-jobs</code> now looks in the <code>valuation_report</code> table first. If the same ticker has a valuation stored today, with no price or assumptions fixed by the caller (and, when the AI analysis is asked for, one that has it), the job answers at once as <code>reused</code> with that report: no SEC call, no price call, no model call. The page says "stored today at 09:38" and offers <b>Rebuild with AI</b>, which sends <code>rebuild: true</code>.`,
   why: `Asking twice for the same company in a day rebuilt everything: about 46 seconds and $0.11 the second time (the research was cached, but the assumptions and writer calls were paid again) for a report whose price and numbers had not changed.`,
   how: `Reasoned from what makes a stored report stand in for a new one. A report is a snapshot: its price is the day's close, so only same-day reports are reused (an older one is stale and is rebuilt). A report built with the caller's own price or assumptions is a different report, so neither a customized request nor a customized stored report is reused. A stored AI report has everything a plain one has, so it also serves a request without the AI analysis, but not the other way round. The check sits in the endpoint, not the page, so every client gets it.`,
@@ -1770,6 +1770,15 @@ const claudeStepRecords = [{
   issue: `&quot;Cost runaway&quot; in its simplest form: the same expensive answer paid for repeatedly because nothing remembers it was already built.`,
   result: `Tested offline: a second request the same day returns <code>done</code>, <code>reused</code>, cost 0 and no model calls, and its Markdown is identical to the one just built; <code>rebuild</code>, a chosen price, an older day and a plain stored report for an AI request all build again. <b>Not measured:</b> the saving on a live run (the 46 s and $0.11 are the owner's observation of the problem, not a measured after).`,
   tradeoff: `A same-day report can be hours old: its price is that day's close and the page shows when it was stored. Any change to the model, prompts or config does not invalidate a stored report (unlike the brief's cache key), so use Rebuild after changing them.`
+}, {
+  title: "Reusing a stored valuation for 30 days instead of one",
+  what: `The freshness rule of <code>POST /valuation-jobs</code>: a stored valuation is now reused when it is at most <code>reuse_max_age_days</code> old (30, in <code>config/valuation_ai.yaml</code>), where before it had to be built the same day. Everything else about reuse is unchanged.`,
+  why: `The owner asked for NVDA, a valuation from the day before was stored, and a full build (about 46 s and $0.11 with the AI analysis) started anyway. The statements the model is built on change quarterly; only the price moves daily.`,
+  how: `Reasoned from what actually goes stale: filings change about every three months, the price every day. The owner chose 30 days. The limit is a config value (a <b>TTL</b>, time-to-live), not code, and the check is still in the endpoint so every client gets it.`,
+  notAnother: `<ul class="plain"><li><b>Same day only (what existed):</b> rebuilds a report whose numbers did not change, and pays for it.</li><li><b>Reuse at any age:</b> a stale price shown as if current, and filings can have changed.</li><li><b>Re-price the stored report against today's quote:</b> fresher, but needs the price-dependent parts separated from the rest; not built.</li><li><b>Invalidate on a new filing:</b> the most exact rule, but needs a check against SEC on every request; not built.</li></ul>`,
+  issue: `&quot;Cost runaway&quot; again: the same expensive answer paid for repeatedly. Same issue as the same-day record above, which this record narrows.`,
+  result: `Tested offline: a report stored exactly 30 days ago is reused; one stored 31 days ago is rebuilt (the test reads the limit from the config). <b>Not measured:</b> the saving on a live run, or how often owners hit the 30-day window.`,
+  tradeoff: `A reused report can be a month old: its price, upside and margin of safety are that day's, and an earnings release inside the window is not reflected. The page shows the stored date; Rebuild forces a fresh build. 30 is a judgement, not derived from data.`
 }];
 
 const optimizationRecords = {

@@ -40,6 +40,10 @@ filing:
   default_k: 4
   max_k: 6
 
+# A stored valuation younger than this many days is shown instead of building a new one (its price is
+# the price of the day it was built; the page shows when). Rebuild forces a new build.
+reuse_max_age_days: 30
+
 # Research results are stored per ticker per day, so asking twice costs nothing the second time.
 research_cache_dir: reports/cache
 

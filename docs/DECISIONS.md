@@ -357,6 +357,16 @@ existed. Cause: nothing checked the stored valuations before building (only the 
   that does not render raw HTML), because the model writes `**bold**` and `- ` bullets and the page
   showed the raw characters. New frontend dependency: `react-markdown`.
 
+### Stored valuations are reused for 30 days, not only the same day (2026-12-05)
+
+Owner's report: asked for NVDA, a valuation stored the day before existed, yet a full build started.
+Cause: the reuse rule above required `as_of == today`.
+
+- **Rule now:** the newest stored valuation is reused when it is at most `reuse_max_age_days` old
+  (30, `config/valuation_ai.yaml`; the owner's choice). All other conditions are unchanged.
+- **Trade-off:** its price is that of the day it was built, so a month-old report shows a month-old
+  price and margin of safety. The page shows the stored date; Rebuild forces a fresh build.
+
 ### Planet Labs: two data bugs, and a limit that is not a bug (2026-12-04)
 
 Report: "At $12.19, the market cap of Planet Labs PBC cannot be computed (no share count)."

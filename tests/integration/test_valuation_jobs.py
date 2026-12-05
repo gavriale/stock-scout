@@ -132,6 +132,12 @@ def _start(client: TestClient, **body: Any) -> dict[str, Any]:
     return response.json()  # type: ignore[no-any-return]
 
 
+def _set_stored_as_of(day: date) -> None:
+    with SessionLocal() as db:
+        db.execute(update(ValuationRecord).values(as_of=day))
+        db.commit()
+
+
 def test_the_same_report_asked_again_today_is_served_from_storage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -168,7 +174,7 @@ def test_rebuild_builds_again_even_when_a_stored_one_could_be_shown(
         assert _wait(client, forced["id"])["status"] == "done"
 
 
-def test_a_customized_or_stale_or_less_capable_stored_report_is_not_reused(
+def test_a_customized_or_expired_or_less_capable_stored_report_is_not_reused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "valuation_ai_provider", "fake")
@@ -181,11 +187,12 @@ def test_a_customized_or_stale_or_less_capable_stored_report_is_not_reused(
         _wait(client, chosen["id"])  # (this build is stored, but it is customized)
         assert _start(client)["reused"] is False  # newest stored is customized: build the default
 
-        # 2. a stored report from an earlier day has a stale price
+        # 2. a stored report older than reuse_max_age_days is expired; a younger one is shown
+        max_age = load_valuation_ai_config().reuse_max_age_days
         _wait(client, _start(client, rebuild=True)["id"])
-        with SessionLocal() as db:
-            db.execute(update(ValuationRecord).values(as_of=date.today() - timedelta(days=1)))
-            db.commit()
+        _set_stored_as_of(date.today() - timedelta(days=max_age))
+        assert _start(client)["reused"] is True  # exactly at the limit: still reused
+        _set_stored_as_of(date.today() - timedelta(days=max_age + 1))
         assert _start(client)["reused"] is False
 
 

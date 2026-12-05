@@ -8,7 +8,7 @@ import asyncio
 import logging
 import time
 from dataclasses import asdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends
@@ -45,7 +45,7 @@ class JobRequest(BaseModel):
     ticker: str = Field(min_length=1, max_length=12)
     mode: Literal["full", "short"] = "full"
     ai: bool = True
-    # Build again even if today's stored valuation could be shown. The page's "Rebuild" button.
+    # Build again even if a stored valuation could be shown. The page's "Rebuild" button.
     rebuild: bool = False
     request: ValuationRequest = Field(default_factory=ValuationRequest)
 
@@ -69,7 +69,7 @@ class JobOut(BaseModel):
     calls: dict[str, int]
     elapsed_seconds: float
     error: str | None
-    reused: bool  # this is today's stored valuation: nothing was built, nothing was spent
+    reused: bool  # this is a stored valuation: nothing was built, nothing was spent
     stored_at: datetime | None
     report: ReportOut | None
 
@@ -145,10 +145,10 @@ async def start_job(
     prices: PriceProvider = Depends(get_price_provider),
     db: Session = Depends(get_db),
 ) -> JobOut:
-    """Start a report, or answer at once with today's stored one (`reused`: true; no SEC call, no
-    model call, no cost) unless `rebuild` is set. With `ai` (the default) a new build needs
-    VALUATION_AI_PROVIDER=claude or fake, and the Claude step spends money within the caps in
-    config/valuation_ai.yaml."""
+    """Start a report, or answer at once with a stored one (`reused`: true; at most
+    `reuse_max_age_days` old; no SEC call, no model call, no cost) unless `rebuild` is set.
+    With `ai` (the default) a new build needs VALUATION_AI_PROVIDER=claude or fake, and the
+    Claude step spends money within the caps in config/valuation_ai.yaml."""
     if not body.rebuild:
         stored = await run_in_threadpool(_reusable, db, body)
         if stored is not None:

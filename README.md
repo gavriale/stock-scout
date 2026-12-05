@@ -233,8 +233,8 @@ key in Settings once; it is kept in your browser.
 - **Valuation.** Type a ticker (the suggestions are the companies that already have a stored
   valuation). **AI analysis** is on by default: the page then runs a background job and shows the
   stages, the running cost against the cap, the searches and the model calls, live. Clear the box
-  for the arithmetic-only report (a few seconds, no cost). Asking again for a company built today
-  shows the stored report at once ("Showing the report stored today at ...", no cost), with a
+  for the arithmetic-only report (a few seconds, no cost). Asking again for a company built in the
+  last 30 days shows the stored report at once ("Showing the report stored on ... at ...", no cost), with a
   **Rebuild with AI** button. A link such as `#/valuation/TSLA` builds without the AI, so following
   a link never spends money. Optional price and assumption overrides go in a collapsed box; the
   report downloads as Markdown.
@@ -283,8 +283,8 @@ level; the report says which rule switched it. Everything after the projection i
    number in the words against the numbers it was given (one retry, then the text is marked
    `[unverified]`).
 
-Reports are **stored** (`valuation_report`): a report built today is reused instead of rebuilt
-unless something was customized or you press Rebuild.
+Reports are **stored** (`valuation_report`): a report built in the last 30 days
+(`reuse_max_age_days` in `config/valuation_ai.yaml`) is reused instead of rebuilt unless something was customized or you press Rebuild.
 
 ## Using it
 
@@ -296,7 +296,7 @@ Every endpoint except `/health` needs the header `X-API-Key` (default `dev-local
 | `POST /companies/{ticker}/valuation` | The valuation report for any SEC-listed ticker, as JSON (`?format=markdown` for the text, `?mode=short` to drop the "why" and the pitfalls, `?ai=true` for the Claude step). The body may set a price and assumption overrides by id. The finished report is stored. |
 | `GET /companies/{ticker}/valuation/latest` | The newest stored valuation of the ticker, with when it was stored. Nothing is built. |
 | `GET /companies/{ticker}/valuation/history` | Steps 1 and 2 only: the 11 years of figures and what the business has proven. No model. |
-| `POST /valuation-jobs` | Start a report in the background (or get today's stored one at once, `reused: true`). `rebuild: true` forces a new build. |
+| `POST /valuation-jobs` | Start a report in the background (or get a stored one at most 30 days old at once, `reused: true`). `rebuild: true` forces a new build. |
 | `GET /valuation-jobs/{job_id}` | The job's stage, running cost, searches and model calls; the report when it is done. |
 | `GET /valuation-jobs/{job_id}/markdown` | The finished report as Markdown. |
 | `GET /valuations` | The companies with a stored valuation, the newest of each. |
@@ -533,8 +533,8 @@ How specific failures are handled:
 - **Quality is not reviewed.** The Claude step has run live on four companies; every field was filled
   and every number checked, but no one has judged whether the text is good. There is no uncached
   baseline for prompt caching, and costs are the meter's estimate, not a bill.
-- **Stored reports are keyed by day.** One built by older code, prompts or config is served as
-  today's until someone rebuilds it, and reuse looks only at the newest stored row, so a later
+- **Stored reports are reused for up to 30 days.** One built by older code, prompts or config is served
+  (with the date it was stored, and its price from that day) until someone rebuilds it, and reuse looks only at the newest stored row, so a later
   arithmetic-only build can hide a same-day AI report. Jobs live in memory in one process and are
   lost on a restart; the research cache lives inside the container.
 - **The research agent's search has no evaluation** (the brief's retrieval does) and no similarity
