@@ -207,7 +207,8 @@ key in Settings once; it is kept in your browser.
   stages, the running cost against the cap, the searches and the model calls, live. Clear the box
   for the arithmetic-only report (a few seconds, no cost). Asking again for a company built in the
   last 30 days shows the stored report at once ("Showing the report stored on ... at ...", no cost), with a
-  **Rebuild with AI** button. A link such as `#/valuation/TSLA` builds without the AI, so following
+  **Rebuild with AI** button. The **Rebuild** switch next to AI analysis does the same on the first
+  click, ignoring the stored report. A link such as `#/valuation/TSLA` builds without the AI, so following
   a link never spends money. Optional price and assumption overrides go in a collapsed box; the
   report downloads as Markdown.
 - **Brief.** A cited summary of a company's stored 10-K, **only for a company that has a stored

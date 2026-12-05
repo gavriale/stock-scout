@@ -365,6 +365,31 @@ test("a link to a ticker builds without the AI analysis, so it never spends mone
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/valuation-jobs"))).toBe(false);
 });
 
+test("the Rebuild switch builds a new report on the first click instead of showing the stored one", async () => {
+  const done = job({ status: "done", stage: "writer", report });
+  const bodies: Array<{ rebuild: boolean }> = [];
+  routeFetch({
+    "POST /valuation-jobs": (init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return reply(done);
+    },
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.type(screen.getByLabelText("Ticker"), "TSLA");
+  const rebuild = screen.getByRole("checkbox", { name: "Rebuild" });
+  expect(rebuild).not.toBeChecked();
+
+  await user.click(rebuild);
+  await user.click(screen.getByRole("button", { name: "Build report" }));
+  await screen.findByRole("heading", { name: "TSLA — Valuation Report" });
+
+  expect(bodies).toEqual([expect.objectContaining({ rebuild: true })]);
+
+  await user.click(screen.getByRole("checkbox", { name: "AI analysis" })); // without the AI there is nothing to force
+  expect(rebuild).toBeDisabled();
+});
+
 test("asking again shows the stored report at once, with no progress, and Rebuild builds anew", async () => {
   const stored = job({
     status: "done",
