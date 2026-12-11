@@ -45,7 +45,7 @@ Verdict first, short sentences, no filler. The structure, exactly:
 
 **Bottom line:** Under my assumptions the value is about ${base} per share, against a price of
 ${price} (close, {price_date}): a margin of safety of {mos}%, [a phrase comparing it with Graham's
-25–30% threshold]. The price implies [only] growth of {reverse_g}% a year. The main risk is [a few
+25–30% threshold]. Munger's test, buying at or below the value: [met | not met], the price is {gap}% [below | above] the value. The price implies [only] growth of {reverse_g}% a year. The main risk is [a few
 words]: in that scenario the value falls to ${bear}. This is not investment advice.
 
 **Disclosure:** (only for a ticker on the list of Anthropic's partners and competitors) I'm a model

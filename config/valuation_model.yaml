@@ -93,6 +93,12 @@ reverse_dcf:
 margin_of_safety_min: 0.25 # Graham: at least 25-30%
 margin_of_safety_high: 0.30 # ... the top of that range
 
+# Munger's test, stated in the opening next to Graham's: a good business at a fair price is worth
+# owning, so buying at the value (the "value per share" of the bottom line) or below passes. A price
+# up to `tolerance` above the value still counts as fair; 0 means strictly at or below.
+fair_value:
+  tolerance: 0.0
+
 # --- Step 7: scenarios and decision rules ---
 scenarios:
   # Each scenario is a DCF with its own A1, g1 and terminal multiple (the rest comes from the ledger).

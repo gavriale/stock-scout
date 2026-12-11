@@ -14,6 +14,7 @@ from app.services.report_opening import (
     compose_bottom_line,
     disclosure_text,
     graham_phrase,
+    munger_sentence,
     quick_screen,
     screen_line,
 )
@@ -144,11 +145,34 @@ def test_the_bottom_line_is_verdict_first_in_short_sentences() -> None:
     assert text == (
         "Under my assumptions the value is about $106.41 per share, against a price of $150.57 "
         "(close, 2026-12-03): a margin of safety of −42%, below Graham's 25%–30% threshold: the "
-        "price is above the value. The price implies growth of only 15.4% a year. The main risk is "
-        "a cut cash flow: in that scenario the value falls to $40.87. "
+        "price is above the value. Munger's test, buying at or below the value: not met, the "
+        "price is 41% above the value. The price implies growth of only 15.4% a year. "
+        "The main risk is a cut cash flow: in that scenario the value falls to $40.87. "
         "This is not investment advice."
     )
     assert "market cap" not in text and "fair value" not in text
+
+
+def test_munger_test_passes_at_or_below_the_value_and_fails_above_it() -> None:
+    below = munger_sentence(100.0, 127.23, MODEL)
+    at = munger_sentence(100.0, 100.0, MODEL)
+    above = munger_sentence(138.81, 127.23, MODEL)
+
+    assert below.endswith("met, the price is 21% below the value.")
+    assert at.endswith("met, the price is at the value.")
+    assert above.endswith("not met, the price is 9% above the value.")
+    assert "not met" not in below and "not met" not in at
+
+
+def test_munger_tolerance_lets_a_price_slightly_above_the_value_count_as_fair() -> None:
+    wide = MODEL.model_copy(
+        update={"fair_value": MODEL.fair_value.model_copy(update={"tolerance": 0.10})}
+    )
+
+    assert "met, the price is 9% above the value, inside the 10% tolerance." in munger_sentence(
+        138.81, 127.23, wide
+    )
+    assert "not met" in munger_sentence(150.0, 127.23, wide)
 
 
 def test_only_is_used_when_the_implied_growth_is_below_the_history_and_not_otherwise() -> None:

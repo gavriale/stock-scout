@@ -152,6 +152,24 @@ def graham_phrase(mos: float | None, config: ValuationModelConfig) -> str:
     return f"below {span}: the price is above the value"
 
 
+def munger_sentence(price: float, base: float, config: ValuationModelConfig) -> str:
+    """Munger's test, in code (no model): is the price at the value or below it? Pass or fail, with
+    how far the price is from the value, both measured on the value."""
+    gap = price / base - 1  # positive: the price is above the value
+    tolerance = config.fair_value.tolerance
+    how_far = f"{abs(gap) * 100:.0f}%"
+    head = "Munger's test, buying at or below the value:"
+    if gap <= 0:
+        where = "at the value" if gap == 0 else f"{how_far} below the value"
+        return f"{head} met, the price is {where}."
+    if gap <= tolerance:
+        return (
+            f"{head} met, the price is {how_far} above the value, inside the "
+            f"{tolerance * 100:.0f}% tolerance."
+        )
+    return f"{head} not met, the price is {how_far} above the value."
+
+
 def main_risk_default(numbers: dict[str, Any]) -> str:
     """The plain main-risk phrase, chosen by the growth the bottom line talks about."""
     if numbers.get("growth_word") == "revenue growth":
@@ -229,6 +247,8 @@ def compose_bottom_line(
         f"Under my assumptions the value is about {usd(numbers['base'])} per share, against a "
         f"price of {usd(price)} ({when}): {safety}."
     ]
+    if numbers["base"] is not None and numbers["base"] > 0:
+        parts.append(munger_sentence(price, numbers["base"], config))
     implied = numbers["reverse_g"]
     if implied is not None:
         history = numbers["history_g"]

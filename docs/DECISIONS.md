@@ -667,3 +667,18 @@ Claude step still spent $0.22. Owner: a half-baked report paid for by many users
   shows as a refusal until the config is fixed. An offline sweep of well-known companies' tags to find gaps before
   users do was not built. The job audit records the refusal like any failed job.
 
+
+### Munger's test in the opening (2026-12-06)
+
+Owner: Graham's 25-30% margin of safety alone makes a good business at a fair price read as "not a
+bargain"; Munger pushed Buffett toward buying good businesses at fair prices, not only discounted ones.
+
+- **Rule.** The bottom line now states, after the margin of safety: "Munger's test, buying at or below the
+  value: met | not met, the price is X% below | above the value." The value is the report's "value per share
+  under my assumptions". Met when the price is at or below it (or within `fair_value.tolerance` above it,
+  default 0, in `config/valuation_model.yaml`). Code writes the sentence (`munger_sentence`), not the model, so
+  the number validator is untouched and the wording never says "fair value" (the old guard in the tests).
+- **Not changed:** the Graham phrase, the 30% discount in `inversion.max_buy_fraction` and the Step 7 decision
+  rules still use Graham's threshold; only the opening states Munger's test. The test measures price against
+  value only: it does not judge whether the business is good (the moat rating does that), so a no-moat company
+  can pass it. Making the required discount depend on the moat was not built.

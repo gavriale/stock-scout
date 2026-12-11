@@ -177,6 +177,12 @@ class OpeningConfig(BaseModel):
     disclosure_tickers: list[str]
 
 
+class FairValueConfig(BaseModel):
+    """Munger's test in the opening: buy at fair value (the report's value per share) or below."""
+
+    tolerance: float  # a price up to this fraction above the value still counts as fair; 0 = strict
+
+
 class QuickScreenConfig(BaseModel):
     """Step 0: the ceiling value under generous assumptions."""
 
@@ -236,6 +242,7 @@ class ValuationModelConfig(BaseModel):
     reverse_dcf: ReverseDcfConfig
     margin_of_safety_min: float
     margin_of_safety_high: float
+    fair_value: FairValueConfig
     quick_screen: QuickScreenConfig
     scenarios: dict[str, ScenarioConfig]
     probabilities: dict[str, float]
